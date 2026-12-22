@@ -7,7 +7,7 @@ async function start() {
     await pool.query('SELECT 1');
   } catch (error) {
     console.error(
-      'Não foi possível conectar ao PostgreSQL. Verifique DATABASE_URL e DATABASE_SSL em api/.env.',
+      'Não foi possível conectar ao PostgreSQL. Verifique DATABASE_URL e DATABASE_SSL em .env.',
     );
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);

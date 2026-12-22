@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 // Carrega api/.env independentemente do diretório de onde o processo foi iniciado.
 dotenv.config({
-  path: fileURLToPath(new URL('../.env', import.meta.url)),
+  path: fileURLToPath(new URL('../../.env', import.meta.url)),
   quiet: true,
 });
 
@@ -25,7 +25,7 @@ const envSchema = z.object({
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
-  console.error('\nConfiguração inválida. Verifique api/.env (use api/.env.example como base):');
+  console.error('\nConfiguração inválida. Verifique .env (use .env.example como base):');
   for (const issue of parsed.error.issues) {
     console.error(`  - ${issue.path.join('.') || 'env'}: ${issue.message}`);
   }

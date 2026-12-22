@@ -52,15 +52,16 @@ O banco inicia vazio. Não há seeds, dados fictícios ou usuários padrões. O 
 
 ```text
 .
-├── api/                # API REST e scripts administrativos
-│   ├── src/
-│   └── .env.example
-├── web/                # Aplicação React
-│   ├── src/
-│   └── .env.example
+├── src/
+│   ├── server/         # API REST e scripts administrativos
+│   └── client/         # Aplicação React
 ├── sql/
 │   └── schema.sql      # Schema PostgreSQL
-├── package.json        # Scripts raiz e workspaces
+├── package.json        # Dependências e scripts unificados
+├── tsconfig.server.json
+├── tsconfig.client.json
+├── vite.config.ts
+├── .env.example
 └── package-lock.json
 ```
 
@@ -85,13 +86,13 @@ npm install
 
 ```bash
 # Linux/macOS
-cp api/.env.example api/.env
+cp .env.example .env
 
 # Windows PowerShell
-Copy-Item api/.env.example api/.env
+Copy-Item .env.example .env
 ```
 
-Preencha `api/.env`:
+Preencha `.env`:
 
 ```env
 PORT=3333
@@ -170,10 +171,10 @@ Executados na raiz do projeto:
 | Comando | Descrição |
 | --- | --- |
 | `npm run dev` | Inicia API e frontend |
-| `npm run dev:api` | Inicia apenas a API |
-| `npm run dev:web` | Inicia apenas o frontend |
+| `npm run dev:server` | Inicia apenas a API |
+| `npm run dev:client` | Inicia apenas o frontend |
 | `npm run build` | Compila API e frontend |
-| `npm run start:api` | Executa a API compilada |
+| `npm run start:server` | Executa a API compilada |
 | `npm run lint` | Executa lint do frontend e typecheck da API |
 | `npm run typecheck` | Executa typecheck do frontend e da API |
 | `npm run db:init` | Aplica `sql/schema.sql` |
@@ -263,7 +264,7 @@ Os horários semanais usam `dayOfWeek` de `0` (domingo) a `6` (sábado):
 
 ## Variáveis de ambiente
 
-### API: `api/.env`
+### Arquivo único: `.env`
 
 | Variável | Descrição |
 | --- | --- |
@@ -277,17 +278,13 @@ Os horários semanais usam `dayOfWeek` de `0` (domingo) a `6` (sábado):
 
 Nunca faça commit de arquivos `.env` ou credenciais.
 
-### Frontend: `web/.env`
-
-| Variável | Descrição |
-| --- | --- |
-| `VITE_API_URL` | URL pública da API em produção; deixe vazia no desenvolvimento |
+`VITE_API_URL` também pode ser definida nesse arquivo para apontar o frontend para uma API pública em produção; deixe vazia no desenvolvimento.
 
 ## Supabase
 
 1. Crie um projeto no [Supabase](https://supabase.com).
 2. Copie a connection string do projeto, preferencialmente do Session Pooler em ambientes sem IPv6.
-3. Configure `DATABASE_URL` em `api/.env` e defina `DATABASE_SSL=true`.
+3. Configure `DATABASE_URL` em `.env` e defina `DATABASE_SSL=true`.
 4. Execute `sql/schema.sql` no SQL Editor ou use `npm run db:init` apontando para o banco do Supabase.
 5. Execute `npm run create-admin` no ambiente que terá acesso ao banco de produção.
 
@@ -299,8 +296,8 @@ O schema habilita RLS nas tabelas. A aplicação deve acessar o banco por uma co
 
 Para provedores como Render, Railway, Fly.io ou VPS:
 
-- Comando de build: `npm install && npm run build -w api`
-- Comando de inicialização: `npm run start:api`
+- Comando de build: `npm install && npm run build`
+- Comando de inicialização: `npm run start:server`
 - Configure `NODE_ENV=production`, `DATABASE_URL`, `DATABASE_SSL=true`, `JWT_SECRET` e `WEB_ORIGIN`.
 - `WEB_ORIGIN` deve conter a URL pública do frontend. Várias origens podem ser separadas por vírgula.
 - Execute `npm run db:init` e o script de criação do administrador no banco de produção antes do primeiro acesso.
@@ -309,9 +306,9 @@ Para provedores como Render, Railway, Fly.io ou VPS:
 
 Para Vercel, Netlify ou provedores semelhantes:
 
-- Diretório raiz: `web`
+- Diretório raiz: raiz do repositório
 - Comando de build: `npm run build`
-- Diretório de saída: `dist`
+- Diretório de saída: `dist/client`
 - Configure `VITE_API_URL` com a URL pública da API, sem barra no final.
 - O projeto inclui configuração de fallback de SPA para Vercel e Netlify.
 
