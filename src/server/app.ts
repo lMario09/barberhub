@@ -18,9 +18,12 @@ export function createApp() {
 
   app.use(helmet());
 
-  const allowedOrigins = env.WEB_ORIGIN.split(',')
-    .map((origin) => origin.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
+  const normalizeOrigin = (origin: string) => origin.trim().replace(/\/+$/, '');
+  const productionOrigin = 'https://barberhub-psi.vercel.app';
+  const allowedOrigins = [
+    ...env.WEB_ORIGIN.split(',').map(normalizeOrigin),
+    productionOrigin,
+  ].filter(Boolean);
 
   app.use(
     cors({
@@ -30,7 +33,7 @@ export function createApp() {
           callback(null, true);
           return;
         }
-        const normalized = origin.replace(/\/+$/, '');
+        const normalized = normalizeOrigin(origin);
         if (allowedOrigins.includes(normalized)) {
           callback(null, true);
           return;
