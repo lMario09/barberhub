@@ -11,7 +11,9 @@ dotenv.config({
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().max(65535).default(3333),
-  WEB_ORIGIN: z.string().default('http://localhost:5173'),
+  WEB_ORIGIN: z
+    .string()
+    .default('http://localhost:5173,https://barberhub-psi.vercel.app'),
   DATABASE_URL: z.string().trim().min(1, 'DATABASE_URL não configurada.'),
   DATABASE_SSL: z
     .enum(['true', 'false'], {

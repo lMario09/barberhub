@@ -292,7 +292,27 @@ O schema habilita RLS nas tabelas. A aplicação deve acessar o banco por uma co
 
 ## Deploy
 
-### API
+### Vercel
+
+O projeto está configurado para publicar frontend e API no mesmo domínio
+`https://barberhub-psi.vercel.app/`.
+
+1. Importe o repositório na Vercel.
+2. Mantenha o diretório raiz do projeto e não defina outro framework preset.
+3. Configure as variáveis de ambiente do projeto:
+   - `NODE_ENV=production`
+   - `DATABASE_URL` com a conexão PostgreSQL/Supabase de produção
+   - `DATABASE_SSL=true`
+   - `JWT_SECRET` com pelo menos 32 caracteres
+   - `WEB_ORIGIN=https://barberhub-psi.vercel.app`
+4. Execute o schema e crie o administrador no banco de produção antes do primeiro acesso.
+
+O `vercel.json` do projeto compila o frontend em `dist/client`, mantém `/api/*` na função
+serverless `api/index.ts` e aplica fallback de SPA para as rotas do React Router.
+
+### Outros provedores
+
+#### API
 
 Para provedores como Render, Railway, Fly.io ou VPS:
 
@@ -302,7 +322,7 @@ Para provedores como Render, Railway, Fly.io ou VPS:
 - `WEB_ORIGIN` deve conter a URL pública do frontend. Várias origens podem ser separadas por vírgula.
 - Execute `npm run db:init` e o script de criação do administrador no banco de produção antes do primeiro acesso.
 
-### Frontend
+#### Frontend
 
 Para Vercel, Netlify ou provedores semelhantes:
 
@@ -310,7 +330,9 @@ Para Vercel, Netlify ou provedores semelhantes:
 - Comando de build: `npm run build`
 - Diretório de saída: `dist/client`
 - Configure `VITE_API_URL` com a URL pública da API, sem barra no final.
-- O projeto inclui configuração de fallback de SPA para Vercel e Netlify.
+- Para hospedar frontend e API separadamente, configure `VITE_API_URL` com a URL pública da API.
+- Para o domínio da Vercel indicado acima, os arquivos devem ser publicados pelo mesmo projeto
+  e `VITE_API_URL` pode permanecer vazia, pois o frontend usa `/api` no mesmo domínio.
 
 O frontend e a API devem utilizar URLs HTTPS em produção, e a URL do frontend deve estar autorizada em `WEB_ORIGIN`.
 
