@@ -1,0 +1,78 @@
+import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { pool } from '../db.js';
+import { env } from '../env.js';
+import { AppError } from '../lib/errors.js';
+import { parseInput } from '../lib/schemas.js';
+import { serializeAuthUser, type UserRole, type UserRow } from '../lib/serializers.js';
+import { authenticate } from '../middleware/auth.js';
+
+const loginSchema = z.object({
+  email: z.string().trim().min(1, 'Informe o e-mail.').max(255, 'E-mail inválido.'),
+  password: z.string().min(1, 'Informe a senha.').max(200, 'Senha inválida.'),
+});
+
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Muitas tentativas de login. Aguarde alguns minutos e tente novamente.' },
+});
+
+type LoginRow = UserRow & { password_hash: string; barbershop_active: boolean | null };
+
+export const authRouter = Router();
+
+authRouter.post('/login', loginLimiter, async (req, res) => {
+  const data = parseInput(loginSchema, req.body);
+  const email = data.email.toLowerCase();
+
+  const result = await pool.query<LoginRow>(
+    `SELECT
+       u.id,
+       u.email,
+       u.password_hash,
+       u.role,
+       u.barbershop_id,
+       b.name AS barbershop_name,
+       b.slug AS barbershop_slug,
+       b.active AS barbershop_active
+     FROM users u
+     LEFT JOIN barbershops b ON b.id = u.barbershop_id
+     WHERE u.email = $1
+     LIMIT 1`,
+    [email],
+  );
+
+  const row = result.rows[0];
+  const passwordMatches = row ? await bcrypt.compare(data.password, row.password_hash) : false;
+
+  if (!row || !passwordMatches) {
+    throw new AppError(401, 'E-mail ou senha inválidos.');
+  }
+
+  if (row.role === 'BARBERSHOP') {
+    if (!row.barbershop_id || !row.barbershop_name) {
+      throw new AppError(401, 'E-mail ou senha inválidos.');
+    }
+    if (!row.barbershop_active) {
+      throw new AppError(403, 'Conta desativada. Fale com o administrador.', 'ACCOUNT_DISABLED');
+    }
+  }
+
+  const user = serializeAuthUser(row);
+  const token = jwt.sign({ role: user.role satisfies UserRole }, env.JWT_SECRET, {
+    subject: user.id,
+    expiresIn: '8h',
+  });
+
+  res.json({ token, user });
+});
+
+authRouter.get('/me', authenticate, (req, res) => {
+  res.json({ user: req.auth!.user });
+});

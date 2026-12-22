@@ -1,0 +1,27 @@
+{
+  "name": "sistema-barbearia",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "web",
+    "api"
+  ],
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail -n api,web -c blue,green \"npm run dev -w api\" \"npm run dev -w web\"",
+    "dev:api": "npm run dev -w api",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build -w api && npm run build -w web",
+    "start:api": "npm run start -w api",
+    "lint": "npm run lint -w web && npm run typecheck -w api",
+    "typecheck": "npm run typecheck -w web && npm run typecheck -w api",
+    "db:init": "npm run db:init -w api",
+    "create-admin": "npm run create-admin -w api",
+    "update-admin": "npm run update-admin -w api"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}
