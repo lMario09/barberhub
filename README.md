@@ -112,8 +112,9 @@ DATABASE_SSL=false
 JWT_SECRET=
 
 # Necessárias para upload de logo e fotos de produtos
+# Use a chave secreta do servidor (sb_secret_...), nunca a chave pública/anon.
 SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=
+SUPABASE_SECRET_KEY=
 SUPABASE_STORAGE_BUCKET=barberhub
 ```
 
@@ -329,7 +330,8 @@ Os horários semanais usam `dayOfWeek` de `0` (domingo) a `6` (sábado):
 | `DATABASE_SSL` | `true` para PostgreSQL gerenciado; `false` para uso local |
 | `JWT_SECRET` | Chave JWT com pelo menos 32 caracteres |
 | `SUPABASE_URL` | URL do projeto Supabase, usada para enviar imagens ao Storage |
-| `SUPABASE_SERVICE_ROLE_KEY` | Chave `service_role` do Supabase, usada apenas no servidor para uploads |
+| `SUPABASE_SECRET_KEY` | Chave secreta do servidor (`sb_secret_...`), usada apenas no backend para uploads |
+| `SUPABASE_SERVICE_ROLE_KEY` | Opcional; compatibilidade com a chave legada `service_role` (JWT). Tem prioridade menor que `SUPABASE_SECRET_KEY` |
 | `SUPABASE_STORAGE_BUCKET` | Bucket público de imagens; padrão `barberhub` |
 | `ADMIN_EMAIL` | Usada temporariamente por scripts administrativos |
 | `ADMIN_PASSWORD` | Usada temporariamente por scripts administrativos |
@@ -351,11 +353,13 @@ O schema cria as tabelas `barbershops`, `users`, `services`, `products`, `schedu
 ### Supabase Storage (logo e fotos de produtos)
 
 1. No painel do Supabase, acesse **Storage** e crie um bucket público chamado `barberhub` (ou o nome definido em `SUPABASE_STORAGE_BUCKET`).
-2. Configure as variáveis `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` e `SUPABASE_STORAGE_BUCKET` no servidor (`.env` local e variáveis de ambiente da Vercel).
-3. As imagens são enviadas pelo backend para pastas por barbearia (`barbershops/<id>/...`) e as URLs públicas são salvas em `barbershops.logo_url` e `products.image_url`.
-4. A `SUPABASE_SERVICE_ROLE_KEY` nunca deve ser exposta no frontend nem versionada.
+2. Configure as variáveis `SUPABASE_URL`, `SUPABASE_SECRET_KEY` e `SUPABASE_STORAGE_BUCKET` no servidor (`.env` local e variáveis de ambiente da Vercel). `SUPABASE_SECRET_KEY` recebe a chave secreta `sb_secret_...` encontrada em **Project Settings > API Keys**.
+3. As imagens são enviadas pelo backend por `multipart/form-data` (Multer em memória, sem gravação em disco) para pastas por barbearia (`barbershops/<id>/...`) e as URLs públicas são salvas em `barbershops.logo_url` e `products.image_url`.
+4. O backend envia a chave secreta apenas no cabeçalho `apikey` da API REST do Storage. Chaves novas `sb_secret_...` não são JWT e não devem ir em `Authorization: Bearer`; a chave legada `service_role` (JWT) continua aceita como fallback.
+5. Se o upload falhar, o backend registra nos logs da Vercel o status HTTP retornado pelo Supabase, `error.message`, bucket, caminho e origem da chave usada, sem expor o valor da chave.
+6. A chave secreta nunca deve ser exposta no frontend nem versionada. Se o bucket aceitar apenas `image/png` e `image/jpeg`, limite os uploads a esses formatos ou habilite `image/webp` e `image/svg+xml` nas configurações do bucket.
 
-O schema habilita RLS nas tabelas. A aplicação deve acessar o banco por uma conexão direta da API; não exponha `service_role`, chaves administrativas ou a connection string ao frontend.
+O schema habilita RLS nas tabelas. A aplicação deve acessar o banco por uma conexão direta da API; não exponha chaves administrativas ou a connection string ao frontend.
 
 ## Deploy
 
@@ -373,7 +377,7 @@ O projeto está configurado para publicar frontend e API no mesmo domínio
    - `JWT_SECRET` com pelo menos 32 caracteres
    - `WEB_ORIGIN=https://barberhub-psi.vercel.app`
    - `SUPABASE_URL` com a URL do projeto Supabase
-   - `SUPABASE_SERVICE_ROLE_KEY` com a chave `service_role` do Supabase
+   - `SUPABASE_SECRET_KEY` com a chave secreta `sb_secret_...` do Supabase
    - `SUPABASE_STORAGE_BUCKET=barberhub` (ou o nome do bucket público criado)
 4. Execute o schema e crie o administrador no banco de produção antes do primeiro acesso. Aplique novamente `sql/schema.sql` em bancos existentes para criar as novas tabelas e colunas da v3.1.
 
@@ -388,7 +392,7 @@ Para provedores como Render, Railway, Fly.io ou VPS:
 
 - Comando de build: `npm install && npm run build`
 - Comando de inicialização: `npm run start:server`
-- Configure `NODE_ENV=production`, `DATABASE_URL`, `DATABASE_SSL=true`, `JWT_SECRET`, `WEB_ORIGIN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` e `SUPABASE_STORAGE_BUCKET`.
+- Configure `NODE_ENV=production`, `DATABASE_URL`, `DATABASE_SSL=true`, `JWT_SECRET`, `WEB_ORIGIN`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` e `SUPABASE_STORAGE_BUCKET`.
 - `WEB_ORIGIN` deve conter a URL pública do frontend. Várias origens podem ser separadas por vírgula.
 - Execute `npm run db:init` e o script de criação do administrador no banco de produção antes do primeiro acesso.
 
@@ -412,7 +416,7 @@ O frontend e a API devem utilizar URLs HTTPS em produção, e a URL do frontend 
 - Utilizar um `JWT_SECRET` aleatório e exclusivo por ambiente.
 - Utilizar senha forte para administrador e banco de dados.
 - Restringir `WEB_ORIGIN` às origens necessárias.
-- Não expor credenciais de PostgreSQL ou `service_role` no frontend.
+- Não expor credenciais de PostgreSQL, `SUPABASE_SECRET_KEY` ou chaves `service_role` no frontend.
 - Criar backups e aplicar atualizações de dependências regularmente.
 
 ## Contribuição

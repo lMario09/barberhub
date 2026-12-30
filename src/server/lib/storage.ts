@@ -20,8 +20,93 @@ const MIME_EXTENSIONS: Record<string, string> = {
 
 export const ACCEPTED_IMAGE_MIME_TYPES = Object.keys(MIME_EXTENSIONS);
 
+interface StorageCredentials {
+  key: string;
+  keySource: 'SUPABASE_SECRET_KEY' | 'SUPABASE_SERVICE_ROLE_KEY';
+}
+
+/**
+ * Lê a chave de servidor do Supabase Storage.
+ * Prioriza SUPABASE_SECRET_KEY (sb_secret_...); aceita SUPABASE_SERVICE_ROLE_KEY
+ * apenas como compatibilidade com chaves legadas. Nunca usa chave pública/ANON.
+ */
+function getStorageCredentials(): StorageCredentials | null {
+  if (env.SUPABASE_SECRET_KEY) {
+    return { key: env.SUPABASE_SECRET_KEY, keySource: 'SUPABASE_SECRET_KEY' };
+  }
+  if (env.SUPABASE_SERVICE_ROLE_KEY) {
+    return { key: env.SUPABASE_SERVICE_ROLE_KEY, keySource: 'SUPABASE_SERVICE_ROLE_KEY' };
+  }
+  return null;
+}
+
 export function isStorageConfigured(): boolean {
-  return Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY);
+  return Boolean(env.SUPABASE_URL && getStorageCredentials());
+}
+
+function isJwtKey(key: string): boolean {
+  return key.startsWith('eyJ') && key.split('.').length === 3;
+}
+
+/**
+ * Monta os cabeçalhos da API REST do Supabase Storage.
+ * As chaves novas (sb_secret_...) não são JWT e devem ser enviadas somente no
+ * cabeçalho `apikey`; enviar no Authorization causa "Invalid JWT". Já a chave
+ * legada service_role é um JWT e também precisa do Authorization: Bearer.
+ */
+function buildStorageHeaders(key: string, contentType: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    apikey: key,
+    'Content-Type': contentType,
+    'cache-control': 'max-age=3600',
+    'x-upsert': 'false',
+  };
+
+  if (isJwtKey(key)) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+
+  return headers;
+}
+
+interface StorageErrorBody {
+  message: string | null;
+  error: string | null;
+  statusCode: string | null;
+  rawBody: string;
+}
+
+function parseStorageErrorBody(rawBody: string): StorageErrorBody {
+  const trimmed = rawBody.trim();
+  if (!trimmed) {
+    return { message: null, error: null, statusCode: null, rawBody: '' };
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    const message =
+      typeof parsed.message === 'string'
+        ? parsed.message
+        : typeof parsed.error_description === 'string'
+          ? parsed.error_description
+          : typeof parsed.msg === 'string'
+            ? parsed.msg
+            : null;
+    const error = typeof parsed.error === 'string' ? parsed.error : null;
+    const statusCode =
+      typeof parsed.statusCode === 'string' || typeof parsed.statusCode === 'number'
+        ? String(parsed.statusCode)
+        : null;
+
+    return { message, error, statusCode, rawBody: trimmed.slice(0, 500) };
+  } catch {
+    return {
+      message: trimmed.slice(0, 500),
+      error: null,
+      statusCode: null,
+      rawBody: trimmed.slice(0, 500),
+    };
+  }
 }
 
 function startsWithBytes(buffer: Buffer, bytes: number[], offset = 0): boolean {
@@ -87,17 +172,18 @@ export async function uploadImageToStorage(
   folder: string,
 ): Promise<StoredImage> {
   const extension = resolveImageExtension(file);
+  const credentials = getStorageCredentials();
 
-  if (!isStorageConfigured()) {
+  if (!env.SUPABASE_URL || !credentials) {
     throw new AppError(
       503,
-      'Armazenamento de imagens não configurado. Defina SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no servidor.',
+      'Armazenamento de imagens não configurado. Defina SUPABASE_URL e SUPABASE_SECRET_KEY no servidor.',
       'UPLOAD_NOT_CONFIGURED',
     );
   }
 
-  const baseUrl = env.SUPABASE_URL!.replace(/\/+$/, '');
-  const bucket = env.SUPABASE_STORAGE_BUCKET;
+  const baseUrl = env.SUPABASE_URL.replace(/\/+$/, '');
+  const bucket = env.SUPABASE_STORAGE_BUCKET || 'barberhub';
   const objectPath = `${folder}/${Date.now()}-${randomUUID().slice(0, 8)}.${extension}`;
   const encodedPath = objectPath.split('/').map(encodeURIComponent).join('/');
   const endpoint = `${baseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${encodedPath}`;
@@ -106,23 +192,34 @@ export async function uploadImageToStorage(
   try {
     response = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
-        apikey: env.SUPABASE_SERVICE_ROLE_KEY!,
-        'Content-Type': file.mimetype.toLowerCase(),
-        'Cache-Control': '3600',
-        'x-upsert': 'false',
-      },
+      headers: buildStorageHeaders(credentials.key, file.mimetype.toLowerCase()),
       body: new Uint8Array(file.buffer),
     });
-  } catch {
+  } catch (error) {
+    const errorMessage = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    console.error(
+      `[storage] erro de rede ao conectar ao Supabase Storage (bucket=${bucket}, path=${objectPath}, keySource=${credentials.keySource}): ${errorMessage}`,
+    );
     throw new AppError(502, 'Não foi possível conectar ao armazenamento de imagens. Tente novamente.');
   }
 
   if (!response.ok) {
-    const detail = await response.text().catch(() => '');
+    const rawBody = await response.text().catch(() => '');
+    const storageError = parseStorageErrorBody(rawBody);
+    const supabaseMessage =
+      storageError.message ??
+      storageError.error ??
+      (rawBody.slice(0, 500) || 'sem corpo de resposta');
+
     console.error(
-      `[storage] falha ao enviar imagem (HTTP ${response.status}): ${detail.slice(0, 500)}`,
+      `[storage] falha no upload para o Supabase Storage: HTTP ${response.status}; bucket=${bucket}; path=${objectPath}; keySource=${credentials.keySource}; error.message=${supabaseMessage}`,
+      {
+        status: response.status,
+        statusText: response.statusText,
+        supabaseStatusCode: storageError.statusCode,
+        supabaseError: storageError.error,
+        responseBody: storageError.rawBody,
+      },
     );
     throw new AppError(502, 'Não foi possível enviar a imagem para o armazenamento. Tente novamente.');
   }

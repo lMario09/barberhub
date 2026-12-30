@@ -26,10 +26,13 @@ const envSchema = z.object({
     .transform((value) => value === 'true'),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET deve ter pelo menos 32 caracteres.'),
   // Supabase Storage (opcional em desenvolvimento; obrigatório para uploads de imagens).
+  // SUPABASE_SECRET_KEY é a chave recomendada (sb_secret_...). A variável legada
+  // SUPABASE_SERVICE_ROLE_KEY é aceita apenas como compatibilidade.
   SUPABASE_URL: z.preprocess(
     emptyToUndefined,
     z.string().trim().url('SUPABASE_URL deve ser uma URL válida.').optional(),
   ),
+  SUPABASE_SECRET_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   SUPABASE_SERVICE_ROLE_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   SUPABASE_STORAGE_BUCKET: z.preprocess(
     emptyToUndefined,

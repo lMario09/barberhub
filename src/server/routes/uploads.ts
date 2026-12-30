@@ -18,6 +18,7 @@ import {
 } from '../lib/storage.js';
 import { authenticate, requireBarbershopId, requireRole } from '../middleware/auth.js';
 
+// memoryStorage mantém o arquivo em memória (sem gravar em disco), compatível com Vercel Serverless.
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
