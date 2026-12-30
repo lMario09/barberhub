@@ -97,20 +97,32 @@ export function HomePage() {
             {state.barbershops.map((barbershop) => (
               <li key={barbershop.id}>
                 <Link
-                  to={`/barbearia/${encodeURIComponent(barbershop.slug)}`}
+                  to={`/b/${encodeURIComponent(barbershop.slug)}`}
                   className="card group flex h-full items-center justify-between gap-4 p-5 transition-colors hover:border-zinc-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                 >
-                  <div className="min-w-0">
-                    <h3 className="truncate text-base font-medium tracking-tight text-ink">
-                      {barbershop.name}
-                    </h3>
-                    <p className="mt-1 text-sm text-subtle">
-                      {pluralize(barbershop.serviceCount, 'serviço', 'serviços')}
-                      <span className="mx-1.5 text-zinc-300" aria-hidden="true">
-                        ·
-                      </span>
-                      {pluralize(barbershop.productCount, 'produto', 'produtos')}
-                    </p>
+                  <div className="flex min-w-0 items-center gap-3">
+                    {barbershop.logoUrl && (
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface p-1">
+                        <img
+                          src={barbershop.logoUrl}
+                          alt=""
+                          loading="lazy"
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <h3 className="truncate text-base font-medium tracking-tight text-ink">
+                        {barbershop.name}
+                      </h3>
+                      <p className="mt-1 text-sm text-subtle">
+                        {pluralize(barbershop.serviceCount, 'serviço', 'serviços')}
+                        <span className="mx-1.5 text-zinc-300" aria-hidden="true">
+                          ·
+                        </span>
+                        {pluralize(barbershop.productCount, 'produto', 'produtos')}
+                      </p>
+                    </div>
                   </div>
                   <span
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border text-subtle transition-colors group-hover:border-ink group-hover:bg-ink group-hover:text-white"

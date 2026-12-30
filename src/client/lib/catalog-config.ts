@@ -34,7 +34,7 @@ export const CATALOG_COPY: Record<CatalogKind, CatalogCopy> = {
   },
   products: {
     title: 'Produtos',
-    description: 'Cadastre os produtos disponíveis e seus preços.',
+    description: 'Cadastre os produtos disponíveis, seus preços e fotos.',
     newButton: 'Novo produto',
     formTitleCreate: 'Novo produto',
     formTitleEdit: 'Editar produto',

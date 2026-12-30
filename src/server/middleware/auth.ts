@@ -29,6 +29,7 @@ const USER_QUERY = `
     u.barbershop_id,
     b.name AS barbershop_name,
     b.slug AS barbershop_slug,
+    b.logo_url AS barbershop_logo_url,
     b.active AS barbershop_active
   FROM users u
   LEFT JOIN barbershops b ON b.id = u.barbershop_id

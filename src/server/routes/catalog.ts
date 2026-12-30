@@ -2,7 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../db.js';
 import { AppError } from '../lib/errors.js';
-import { itemNameSchema, parseInput, priceCentsSchema, uuidSchema } from '../lib/schemas.js';
+import {
+  imageUrlSchema,
+  itemNameSchema,
+  parseInput,
+  priceCentsSchema,
+  uuidSchema,
+} from '../lib/schemas.js';
 import {
   serializeCatalogItem,
   type CatalogRow,
@@ -16,9 +22,13 @@ const RESOURCE_COPY: Record<CatalogResource, { singular: string; notFound: strin
   products: { singular: 'Produto', notFound: 'Produto não encontrado.' },
 };
 
-const itemSchema = z.object({
+const baseItemSchema = z.object({
   name: itemNameSchema,
   priceCents: priceCentsSchema,
+});
+
+const productItemSchema = baseItemSchema.extend({
+  imageUrl: imageUrlSchema.optional(),
 });
 
 const idParamsSchema = z.object({ id: uuidSchema });
@@ -30,13 +40,15 @@ const idParamsSchema = z.object({ id: uuidSchema });
 export function createCatalogRouter(resource: CatalogResource): Router {
   const router = Router();
   const copy = RESOURCE_COPY[resource];
+  const isProduct = resource === 'products';
+  const columns = isProduct ? 'id, name, price_cents, image_url' : 'id, name, price_cents';
 
   router.use(authenticate, requireRole('BARBERSHOP'));
 
   router.get('/', async (req, res) => {
     const barbershopId = requireBarbershopId(req);
     const result = await pool.query<CatalogRow>(
-      `SELECT id, name, price_cents
+      `SELECT ${columns}
        FROM ${resource}
        WHERE barbershop_id = $1
        ORDER BY lower(name) ASC, name ASC`,
@@ -47,28 +59,65 @@ export function createCatalogRouter(resource: CatalogResource): Router {
 
   router.post('/', async (req, res) => {
     const barbershopId = requireBarbershopId(req);
-    const data = parseInput(itemSchema, req.body);
 
+    if (isProduct) {
+      const data = parseInput(productItemSchema, req.body);
+      const result = await pool.query<CatalogRow>(
+        `INSERT INTO products (barbershop_id, name, price_cents, image_url)
+         VALUES ($1, $2, $3, $4)
+         RETURNING ${columns}`,
+        [barbershopId, data.name, data.priceCents, data.imageUrl ?? null],
+      );
+      res.status(201).json({ product: serializeCatalogItem(result.rows[0]!) });
+      return;
+    }
+
+    const data = parseInput(baseItemSchema, req.body);
     const result = await pool.query<CatalogRow>(
-      `INSERT INTO ${resource} (barbershop_id, name, price_cents)
+      `INSERT INTO services (barbershop_id, name, price_cents)
        VALUES ($1, $2, $3)
-       RETURNING id, name, price_cents`,
+       RETURNING ${columns}`,
       [barbershopId, data.name, data.priceCents],
     );
-
-    res.status(201).json({ [resource.slice(0, -1)]: serializeCatalogItem(result.rows[0]!) });
+    res.status(201).json({ service: serializeCatalogItem(result.rows[0]!) });
   });
 
   router.put('/:id', async (req, res) => {
     const barbershopId = requireBarbershopId(req);
     const { id } = parseInput(idParamsSchema, req.params);
-    const data = parseInput(itemSchema, req.body);
 
+    if (isProduct) {
+      const data = parseInput(productItemSchema, req.body);
+      const hasImageUrl = Object.prototype.hasOwnProperty.call(data, 'imageUrl');
+
+      const result = hasImageUrl
+        ? await pool.query<CatalogRow>(
+            `UPDATE products
+             SET name = $1, price_cents = $2, image_url = $3
+             WHERE id = $4 AND barbershop_id = $5
+             RETURNING ${columns}`,
+            [data.name, data.priceCents, data.imageUrl ?? null, id, barbershopId],
+          )
+        : await pool.query<CatalogRow>(
+            `UPDATE products
+             SET name = $1, price_cents = $2
+             WHERE id = $3 AND barbershop_id = $4
+             RETURNING ${columns}`,
+            [data.name, data.priceCents, id, barbershopId],
+          );
+
+      const row = result.rows[0];
+      if (!row) throw new AppError(404, copy.notFound);
+      res.json({ product: serializeCatalogItem(row) });
+      return;
+    }
+
+    const data = parseInput(baseItemSchema, req.body);
     const result = await pool.query<CatalogRow>(
-      `UPDATE ${resource}
+      `UPDATE services
        SET name = $1, price_cents = $2
        WHERE id = $3 AND barbershop_id = $4
-       RETURNING id, name, price_cents`,
+       RETURNING ${columns}`,
       [data.name, data.priceCents, id, barbershopId],
     );
 
@@ -77,7 +126,7 @@ export function createCatalogRouter(resource: CatalogResource): Router {
       throw new AppError(404, copy.notFound);
     }
 
-    res.json({ [resource.slice(0, -1)]: serializeCatalogItem(row) });
+    res.json({ service: serializeCatalogItem(row) });
   });
 
   router.delete('/:id', async (req, res) => {

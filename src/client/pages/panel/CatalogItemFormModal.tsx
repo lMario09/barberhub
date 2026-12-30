@@ -1,10 +1,15 @@
-import { Loader2 } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { Image as ImageIcon, Loader2, X } from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Alert } from '../../components/Alert'
 import { Modal } from '../../components/Modal'
 import { api, getErrorMessage } from '../../lib/api'
 import { CATALOG_COPY, type CatalogKind } from '../../lib/catalog-config'
 import { formatPriceInput, parsePriceToCents } from '../../lib/format'
+import {
+  IMAGE_ACCEPT_ATTRIBUTE,
+  uploadImage,
+  validateImageFile,
+} from '../../lib/upload'
 import type { CatalogItem } from '../../types'
 
 interface CatalogItemFormModalProps {
@@ -13,6 +18,12 @@ interface CatalogItemFormModalProps {
   item: CatalogItem | null
   onClose: () => void
   onSaved: (message: string) => void
+}
+
+interface CatalogPayload {
+  name: string
+  priceCents: number
+  imageUrl?: string | null
 }
 
 export function CatalogItemFormModal({
@@ -24,11 +35,42 @@ export function CatalogItemFormModal({
 }: CatalogItemFormModalProps) {
   const copy = CATALOG_COPY[kind]
   const isEdit = mode === 'edit'
+  const isProduct = kind === 'products'
 
   const [name, setName] = useState(item?.name ?? '')
   const [price, setPrice] = useState(item ? formatPriceInput(item.priceCents) : '')
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [removeImage, setRemoveImage] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+
+  const objectUrl = useMemo(
+    () => (imageFile ? URL.createObjectURL(imageFile) : null),
+    [imageFile],
+  )
+
+  useEffect(() => {
+    return () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [objectUrl])
+
+  const previewUrl = objectUrl ?? (removeImage ? null : (item?.imageUrl ?? null))
+
+  function handleImageChange(file: File | null) {
+    if (!file) {
+      setImageFile(null)
+      return
+    }
+    const validation = validateImageFile(file)
+    if (validation) {
+      setError(validation)
+      return
+    }
+    setError(null)
+    setImageFile(file)
+    setRemoveImage(false)
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -53,16 +95,28 @@ export function CatalogItemFormModal({
     setError(null)
 
     try {
+      let uploadedImageUrl: string | undefined
+      if (isProduct && imageFile) {
+        const uploaded = await uploadImage('/api/barbershop/uploads/product-image', imageFile)
+        uploadedImageUrl = uploaded.url
+      }
+
+      const payload: CatalogPayload = { name: trimmedName, priceCents }
+      if (isProduct) {
+        if (uploadedImageUrl) payload.imageUrl = uploadedImageUrl
+        else if (isEdit && removeImage) payload.imageUrl = null
+      }
+
       if (isEdit && item) {
         await api<{ service?: CatalogItem; product?: CatalogItem }>(
           `/api/barbershop/${kind}/${item.id}`,
-          { method: 'PUT', body: { name: trimmedName, priceCents } },
+          { method: 'PUT', body: payload },
         )
         onSaved(copy.updatedMessage)
       } else {
         await api<{ service?: CatalogItem; product?: CatalogItem }>(`/api/barbershop/${kind}`, {
           method: 'POST',
-          body: { name: trimmedName, priceCents },
+          body: payload,
         })
         onSaved(copy.createdMessage)
       }
@@ -136,13 +190,69 @@ export function CatalogItemFormModal({
           </p>
         </div>
 
+        {isProduct && (
+          <div>
+            <label htmlFor="product-image" className="label">
+              Foto do produto <span className="font-normal text-subtle">(opcional)</span>
+            </label>
+
+            {previewUrl ? (
+              <div className="relative mb-3 overflow-hidden rounded-lg border border-border bg-muted">
+                <img
+                  src={previewUrl}
+                  alt="Prévia do produto"
+                  className="aspect-video w-full object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImageFile(null)
+                    setRemoveImage(true)
+                  }}
+                  disabled={saving}
+                  className="absolute top-2 right-2 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface/95 text-subtle transition-colors hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50"
+                  aria-label="Remover foto do produto"
+                  title="Remover foto"
+                >
+                  <X size={15} aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <div className="mb-3 flex h-24 items-center justify-center rounded-lg border border-dashed border-border bg-muted/40 text-subtle">
+                <ImageIcon size={22} aria-hidden="true" />
+              </div>
+            )}
+
+            <input
+              id="product-image"
+              name="productImage"
+              type="file"
+              accept={IMAGE_ACCEPT_ATTRIBUTE}
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null
+                event.target.value = ''
+                handleImageChange(file)
+              }}
+              disabled={saving}
+              className="block w-full text-sm text-subtle file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-ink file:px-3.5 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            <p className="mt-1.5 text-xs text-subtle">
+              {imageFile ? imageFile.name : 'PNG, JPG, WEBP ou SVG, até 5 MB.'}
+            </p>
+          </div>
+        )}
+
         <div className="flex flex-col-reverse gap-2 border-t border-border pt-5 sm:flex-row sm:justify-end">
           <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
             Cancelar
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
             {saving && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
-            {saving ? 'Salvando...' : isEdit ? 'Salvar alterações' : `Adicionar ${kind === 'services' ? 'serviço' : 'produto'}`}
+            {saving
+              ? 'Salvando...'
+              : isEdit
+                ? 'Salvar alterações'
+                : `Adicionar ${kind === 'services' ? 'serviço' : 'produto'}`}
           </button>
         </div>
       </form>

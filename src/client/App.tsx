@@ -30,6 +30,7 @@ export default function App() {
         <Routes>
           <Route element={<PublicLayout />}>
             <Route path="/" element={<HomePage />} />
+            <Route path="/b/:slug" element={<BarbershopPublicPage />} />
             <Route path="/barbearia/:identifier" element={<BarbershopPublicPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
@@ -48,6 +49,14 @@ export default function App() {
             <Route path="barbearias" element={<AdminBarbershopsPage />} />
           </Route>
 
+          <Route
+            path="/barbearia/painel"
+            element={
+              <RequireAuth role="BARBERSHOP">
+                <BarbershopPanelPage />
+              </RequireAuth>
+            }
+          />
           <Route
             path="/painel"
             element={

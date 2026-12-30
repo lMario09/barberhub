@@ -157,9 +157,26 @@ export function CatalogSection({ kind }: { kind: CatalogKind }) {
                 key={item.id}
                 className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-muted/30 sm:px-5"
               >
-                <span className="min-w-0 flex-1 text-sm font-medium break-words text-ink">
-                  {item.name}
-                </span>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  {kind === 'products' &&
+                    (item.imageUrl ? (
+                      <div className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
+                        <img
+                          src={item.imageUrl}
+                          alt=""
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-subtle">
+                        <Package size={16} aria-hidden="true" />
+                      </span>
+                    ))}
+                  <span className="min-w-0 flex-1 text-sm font-medium break-words text-ink">
+                    {item.name}
+                  </span>
+                </div>
                 <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
                   <span className="mr-1.5 font-mono text-sm font-medium tabular-nums text-ink sm:mr-3">
                     {formatPrice(item.priceCents)}

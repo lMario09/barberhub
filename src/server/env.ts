@@ -8,6 +8,9 @@ dotenv.config({
   quiet: true,
 });
 
+const emptyToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim().length === 0 ? undefined : value;
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().max(65535).default(3333),
@@ -22,6 +25,20 @@ const envSchema = z.object({
     .default('false')
     .transform((value) => value === 'true'),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET deve ter pelo menos 32 caracteres.'),
+  // Supabase Storage (opcional em desenvolvimento; obrigatório para uploads de imagens).
+  SUPABASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().url('SUPABASE_URL deve ser uma URL válida.').optional(),
+  ),
+  SUPABASE_SERVICE_ROLE_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  SUPABASE_STORAGE_BUCKET: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9][a-z0-9-]{1,62}$/, 'SUPABASE_STORAGE_BUCKET inválido.')
+      .default('barberhub'),
+  ),
 });
 
 const parsed = envSchema.safeParse(process.env);

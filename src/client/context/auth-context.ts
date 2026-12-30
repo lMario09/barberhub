@@ -6,6 +6,7 @@ export interface AuthContextValue {
   loading: boolean
   login: (email: string, password: string) => Promise<AuthUser>
   logout: () => void
+  refreshUser: () => Promise<AuthUser>
 }
 
 export const AuthContext = createContext<AuthContextValue | undefined>(undefined)

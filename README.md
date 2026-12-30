@@ -6,8 +6,8 @@ Plataforma para gerenciamento de barbearias, construída com uma API REST em Nod
 
 BarberHub é organizado em três experiências:
 
-- **Clientes:** consultam barbearias ativas, serviços, produtos e horários de atendimento.
-- **Barbearias:** autenticam-se para gerenciar serviços, produtos e horários semanais.
+- **Clientes:** consultam barbearias ativas, serviços, produtos, horários e contatos e agendam um horário direto na página pública da barbearia, sem criar conta.
+- **Barbearias:** autenticam-se para gerenciar serviços, produtos, horários semanais, agendamentos, cortes realizados, relatório mensal, link próprio, logo, fotos de produtos e contatos públicos.
 - **Administradores:** gerenciam barbearias e acompanham indicadores gerais.
 
 O banco inicia vazio. Não há seeds, dados fictícios ou usuários padrões. O primeiro administrador é criado por um script protegido por variáveis de ambiente.
@@ -15,12 +15,19 @@ O banco inicia vazio. Não há seeds, dados fictícios ou usuários padrões. O 
 ## Principais funcionalidades
 
 - Diretório público de barbearias ativas.
-- Página pública por slug ou UUID.
+- Link próprio por barbearia em `/b/:slug` (e compatibilidade em `/barbearia/:identifier`), com logo, serviços, produtos com foto, horários de atendimento, agendamento online e contatos.
+- Agendamento público sem login: o cliente escolhe serviço, dia e um horário livre da grade semanal e informa nome e telefone/WhatsApp opcional. O backend valida a grade, o serviço da barbearia e impede conflitos de horário.
+- Painel da barbearia com abas de Serviços, Produtos, Horários, Agendamentos, Cortes, Relatório Mensal e Link & Contatos.
+- Agendamentos com status `PENDENTE`, `CONCLUIDO` e `CANCELADO`. Concluir um agendamento gera automaticamente o corte correspondente; cancelar libera o horário na página pública.
+- Registro de cortes realizados (manual ou vinculado a um agendamento), com valor em centavos, data/hora, serviço, observação e edição/exclusão.
+- Relatório mensal por `AAAA-MM` com quantidade de cortes, valor total em reais e exportação em CSV.
+- Upload de logo da barbearia e foto de produtos para o Supabase Storage, com validação de tipo e tamanho.
+- Contatos públicos (telefone/WhatsApp e Instagram) exibidos na página pública apenas quando preenchidos.
 - Login único com redirecionamento por perfil.
 - Gestão de serviços e produtos por barbearia.
 - Configuração semanal de horários.
 - Cadastro, edição, ativação, desativação e exclusão de barbearias.
-- Controle de acesso por perfil e validação de dados de entrada.
+- Controle de acesso por perfil, isolamento entre barbearias e validação de dados de entrada.
 - RLS habilitado no schema PostgreSQL, com acesso pela API.
 
 ## Tecnologias
@@ -32,7 +39,9 @@ O banco inicia vazio. Não há seeds, dados fictícios ou usuários padrões. O 
 - PostgreSQL
 - JWT e bcrypt
 - Zod
+- Multer para upload em memória
 - Helmet e CORS
+- Integração REST com Supabase Storage para imagens
 
 **Frontend**
 
@@ -46,6 +55,7 @@ O banco inicia vazio. Não há seeds, dados fictícios ou usuários padrões. O 
 
 - npm Workspaces
 - PostgreSQL local ou gerenciado (Supabase)
+- Supabase Storage (bucket público para logo e fotos de produtos)
 - Docker opcional para PostgreSQL local
 
 ## Estrutura do projeto
@@ -100,6 +110,11 @@ WEB_ORIGIN=http://localhost:5173
 DATABASE_URL=postgresql://postgres:barbearia@localhost:5432/barbearia
 DATABASE_SSL=false
 JWT_SECRET=
+
+# Necessárias para upload de logo e fotos de produtos
+SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
+SUPABASE_STORAGE_BUCKET=barberhub
 ```
 
 Gere uma chave para `JWT_SECRET`:
@@ -107,6 +122,8 @@ Gere uma chave para `JWT_SECRET`:
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
+
+Sem as variáveis do Supabase Storage, o restante do sistema funciona normalmente e os endpoints de upload respondem `503` com o código `UPLOAD_NOT_CONFIGURED`.
 
 Para PostgreSQL com Docker:
 
@@ -186,18 +203,25 @@ Executados na raiz do projeto:
 | Rota | Acesso |
 | --- | --- |
 | `/` | Diretório público de barbearias |
-| `/barbearia/:slug` | Página pública da barbearia |
+| `/b/:slug` | Página pública da barbearia (link próprio, sem login) |
+| `/barbearia/:identifier` | Página pública por slug ou UUID (compatibilidade) |
 | `/login` | Login para administrador e barbearia |
-| `/painel` | Painel da barbearia |
+| `/barbearia/painel` | Painel da barbearia |
+| `/painel` | Alias do painel da barbearia |
 | `/admin` | Visão geral do administrador |
 | `/admin/barbearias` | Gestão de barbearias |
 
-Regras de autorização relevantes:
+A página pública `/b/:slug` reúne as seções Serviços, Produtos, Horários, Agendar e Contatos, com navegação por âncoras. O painel da barbearia concentra as abas Serviços, Produtos, Horários, Agendamentos, Cortes, Relatório Mensal e Link & Contatos.
+
+Regras de autorização e negócio relevantes:
 
 - Barbearias desativadas deixam de aparecer publicamente e perdem o acesso autenticado.
 - Excluir uma barbearia remove os dados associados conforme as regras de cascata do banco.
 - Usuários com perfil diferente não podem acessar rotas protegidas de outro perfil.
-- Preços são armazenados como números inteiros em centavos.
+- Todas as rotas autenticadas da barbearia filtram os dados pelo `barbershop_id` do usuário, incluindo agendamentos, cortes, relatório, perfil e uploads.
+- Preços e valores são armazenados como números inteiros em centavos.
+- Horários de atendimento e agendamentos usam o fuso `America/Sao_Paulo` e intervalos de 30 minutos dentro da grade semanal configurada.
+- Um índice único parcial no banco impede dois agendamentos ativos (status diferente de `CANCELADO`) no mesmo horário para a mesma barbearia. Em conflito, a API responde `409` com `code: "SLOT_TAKEN"`.
 
 ## API
 
@@ -222,17 +246,28 @@ Respostas de erro seguem o formato:
 | `POST` | `/api/auth/login` | Público |
 | `GET` | `/api/auth/me` | Autenticado |
 | `GET` | `/api/public/barbershops` | Público |
-| `GET` | `/api/public/barbershops/:id` | Público |
+| `GET` | `/api/public/barbershops/:id` | Público (slug ou UUID) |
+| `GET` | `/api/public/b/:slug` | Público |
+| `GET` | `/api/public/b/:slug/availability?date=YYYY-MM-DD` | Público |
+| `POST` | `/api/public/b/:slug/appointments` | Público |
+| `GET` | `/api/barbershop/appointments` | Barbearia |
+| `PATCH` | `/api/barbershop/appointments/:id` | Barbearia |
 | `GET/POST` | `/api/barbershop/services` | Barbearia |
 | `PUT/DELETE` | `/api/barbershop/services/:id` | Barbearia |
 | `GET/POST` | `/api/barbershop/products` | Barbearia |
 | `PUT/DELETE` | `/api/barbershop/products/:id` | Barbearia |
 | `GET/PUT` | `/api/barbershop/schedules` | Barbearia |
+| `GET/POST` | `/api/barbershop/haircuts` | Barbearia |
+| `PATCH/DELETE` | `/api/barbershop/haircuts/:id` | Barbearia |
+| `GET` | `/api/barbershop/reports/monthly?month=YYYY-MM` | Barbearia |
+| `GET/PATCH` | `/api/barbershop/profile` | Barbearia |
+| `POST` | `/api/barbershop/uploads/logo` | Barbearia |
+| `POST` | `/api/barbershop/uploads/product-image` | Barbearia |
 | `GET` | `/api/admin/overview` | Administrador |
 | `GET/POST` | `/api/admin/barbershops` | Administrador |
 | `PUT/DELETE` | `/api/admin/barbershops/:id` | Administrador |
 
-Exemplo de payload de serviço ou produto:
+Exemplo de payload de serviço ou produto (produtos aceitam `imageUrl` opcional):
 
 ```json
 {
@@ -240,6 +275,26 @@ Exemplo de payload de serviço ou produto:
   "priceCents": 4500
 }
 ```
+
+Agendamento público:
+
+```json
+{
+  "serviceId": "uuid-do-servico",
+  "date": "2026-12-30",
+  "time": "14:30",
+  "clientName": "Nome do cliente",
+  "clientPhone": "(11) 99999-9999"
+}
+```
+
+`clientPhone` é opcional. A API valida se o serviço pertence à barbearia, se o dia está na grade semanal e se o horário está dentro dela. Conflitos de horário retornam `409` com `code: "SLOT_TAKEN"`.
+
+- `GET /api/barbershop/appointments` retorna `{ appointments }`. `PATCH /api/barbershop/appointments/:id` aceita `{ "status": "CONCLUIDO" }` ou `{ "status": "CANCELADO" }`. Ao concluir, um corte é criado automaticamente (ou confirmado, se já houver um corte vinculado ao agendamento); não é possível reverter um agendamento concluído.
+- Cortes usam `{ serviceId?, priceCents, performedAt, notes?, appointmentId? }`, onde `performedAt` é uma data/hora local no formato `YYYY-MM-DDTHH:MM`. `GET /api/barbershop/haircuts` retorna `{ haircuts }`.
+- `GET /api/barbershop/reports/monthly?month=YYYY-MM` retorna `{ report: { month, totalHaircuts, totalRevenueCents } }`. O CSV é gerado no frontend a partir desse relatório.
+- `PATCH /api/barbershop/profile` aceita `logo_url`, `phone_whatsapp`, `instagram` e `slug`, retornando `{ profile }`. O slug é normalizado para letras minúsculas, números e hífens; o Instagram aceita `@` ou URL completa e é salvo como handle.
+- Uploads usam `multipart/form-data` no campo `file` (PNG, JPG, WEBP ou SVG, até 5 MB). `POST /api/barbershop/uploads/logo` salva a imagem no Storage e atualiza o perfil; `POST /api/barbershop/uploads/product-image` aceita `productId`/`product_id` opcional no corpo ou query string e, quando informado, vincula a imagem ao produto da mesma barbearia.
 
 Os horários semanais usam `dayOfWeek` de `0` (domingo) a `6` (sábado):
 
@@ -273,6 +328,9 @@ Os horários semanais usam `dayOfWeek` de `0` (domingo) a `6` (sábado):
 | `DATABASE_URL` | Connection string PostgreSQL/Supabase; obrigatório |
 | `DATABASE_SSL` | `true` para PostgreSQL gerenciado; `false` para uso local |
 | `JWT_SECRET` | Chave JWT com pelo menos 32 caracteres |
+| `SUPABASE_URL` | URL do projeto Supabase, usada para enviar imagens ao Storage |
+| `SUPABASE_SERVICE_ROLE_KEY` | Chave `service_role` do Supabase, usada apenas no servidor para uploads |
+| `SUPABASE_STORAGE_BUCKET` | Bucket público de imagens; padrão `barberhub` |
 | `ADMIN_EMAIL` | Usada temporariamente por scripts administrativos |
 | `ADMIN_PASSWORD` | Usada temporariamente por scripts administrativos |
 
@@ -287,6 +345,15 @@ Nunca faça commit de arquivos `.env` ou credenciais.
 3. Configure `DATABASE_URL` em `.env` e defina `DATABASE_SSL=true`.
 4. Execute `sql/schema.sql` no SQL Editor ou use `npm run db:init` apontando para o banco do Supabase.
 5. Execute `npm run create-admin` no ambiente que terá acesso ao banco de produção.
+
+O schema cria as tabelas `barbershops`, `users`, `services`, `products`, `schedules`, `appointments` e `haircut_records`, com índices únicos parciais que impedem conflitos de horário e cortes duplicados por agendamento. O arquivo é idempotente e pode ser reaplicado em bancos já existentes.
+
+### Supabase Storage (logo e fotos de produtos)
+
+1. No painel do Supabase, acesse **Storage** e crie um bucket público chamado `barberhub` (ou o nome definido em `SUPABASE_STORAGE_BUCKET`).
+2. Configure as variáveis `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` e `SUPABASE_STORAGE_BUCKET` no servidor (`.env` local e variáveis de ambiente da Vercel).
+3. As imagens são enviadas pelo backend para pastas por barbearia (`barbershops/<id>/...`) e as URLs públicas são salvas em `barbershops.logo_url` e `products.image_url`.
+4. A `SUPABASE_SERVICE_ROLE_KEY` nunca deve ser exposta no frontend nem versionada.
 
 O schema habilita RLS nas tabelas. A aplicação deve acessar o banco por uma conexão direta da API; não exponha `service_role`, chaves administrativas ou a connection string ao frontend.
 
@@ -305,7 +372,10 @@ O projeto está configurado para publicar frontend e API no mesmo domínio
    - `DATABASE_SSL=true`
    - `JWT_SECRET` com pelo menos 32 caracteres
    - `WEB_ORIGIN=https://barberhub-psi.vercel.app`
-4. Execute o schema e crie o administrador no banco de produção antes do primeiro acesso.
+   - `SUPABASE_URL` com a URL do projeto Supabase
+   - `SUPABASE_SERVICE_ROLE_KEY` com a chave `service_role` do Supabase
+   - `SUPABASE_STORAGE_BUCKET=barberhub` (ou o nome do bucket público criado)
+4. Execute o schema e crie o administrador no banco de produção antes do primeiro acesso. Aplique novamente `sql/schema.sql` em bancos existentes para criar as novas tabelas e colunas da v3.1.
 
 O `vercel.json` do projeto compila o frontend em `dist/client`, mantém `/api/*` na função
 serverless `api/index.ts` e aplica fallback de SPA para as rotas do React Router.
@@ -318,7 +388,7 @@ Para provedores como Render, Railway, Fly.io ou VPS:
 
 - Comando de build: `npm install && npm run build`
 - Comando de inicialização: `npm run start:server`
-- Configure `NODE_ENV=production`, `DATABASE_URL`, `DATABASE_SSL=true`, `JWT_SECRET` e `WEB_ORIGIN`.
+- Configure `NODE_ENV=production`, `DATABASE_URL`, `DATABASE_SSL=true`, `JWT_SECRET`, `WEB_ORIGIN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` e `SUPABASE_STORAGE_BUCKET`.
 - `WEB_ORIGIN` deve conter a URL pública do frontend. Várias origens podem ser separadas por vírgula.
 - Execute `npm run db:init` e o script de criação do administrador no banco de produção antes do primeiro acesso.
 

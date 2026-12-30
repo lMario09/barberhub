@@ -33,7 +33,10 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   }
 
   let payload: BodyInit | undefined
-  if (body !== undefined) {
+  if (body instanceof FormData) {
+    // O navegador define o Content-Type (multipart/form-data com boundary).
+    payload = body
+  } else if (body !== undefined) {
     headers.set('Content-Type', 'application/json')
     payload = JSON.stringify(body)
   }

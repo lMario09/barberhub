@@ -50,3 +50,47 @@ export const priceCentsSchema = z
   .int('Informe um preço válido.')
   .min(0, 'O preço não pode ser negativo.')
   .max(99_999_999, 'O preço informado é muito alto.');
+
+const HTTP_URL_REGEX = /^https?:\/\//i;
+
+/** URL http(s) de imagem ou null (string vazia também vira null). */
+export const imageUrlSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+  z
+    .string()
+    .trim()
+    .max(1000, 'A URL da imagem deve ter no máximo 1000 caracteres.')
+    .url('Informe uma URL de imagem válida.')
+    .refine((value) => HTTP_URL_REGEX.test(value), 'Informe uma URL http(s) válida.')
+    .nullable(),
+);
+
+export const appointmentStatusSchema = z.enum(['PENDENTE', 'CONCLUIDO', 'CANCELADO'], {
+  error: 'Status de agendamento inválido.',
+});
+
+export const notesSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+  z
+    .string()
+    .trim()
+    .max(500, 'A observação deve ter no máximo 500 caracteres.')
+    .nullable(),
+);
+
+export const phoneSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+  z
+    .string()
+    .trim()
+    .max(30, 'O telefone deve ter no máximo 30 caracteres.')
+    .refine(
+      (value) => /^[0-9+\-().\s]+$/.test(value),
+      'Informe um telefone válido (apenas números, +, parênteses, espaço e hífen).',
+    )
+    .refine((value) => {
+      const digits = value.replace(/\D/g, '');
+      return digits.length >= 8 && digits.length <= 15;
+    }, 'Informe um telefone com DDD (8 a 15 dígitos).')
+    .nullable(),
+);

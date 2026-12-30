@@ -177,7 +177,7 @@ export function BarbershopFormModal({
           />
           <p className="mt-1.5 text-xs leading-relaxed text-subtle">
             Endereço público:{' '}
-            <span className="font-mono text-ink">/barbearia/{previewSlug}</span>
+            <span className="font-mono text-ink">/b/{previewSlug}</span>
           </p>
         </div>
 
