@@ -9,6 +9,8 @@ interface PgErrorLike {
   code?: string;
   constraint?: string;
   type?: string;
+  name?: string;
+  message?: string;
 }
 
 const UNIQUE_CONSTRAINT_MESSAGES: Record<string, string> = {
@@ -67,6 +69,10 @@ export function errorHandler(error: unknown, _req: Request, res: Response, next:
     return;
   }
 
-  console.error('[api] erro inesperado:', error);
+  console.error('[api] erro inesperado:', {
+    name: candidate.name,
+    code: candidate.code,
+    message: candidate.message,
+  });
   res.status(500).json({ error: 'Erro interno do servidor. Tente novamente.' });
 }

@@ -133,6 +133,11 @@ if (!DATABASE_URL) {
     if (parsedUrl.protocol !== 'postgres:' && parsedUrl.protocol !== 'postgresql:') {
       error('DATABASE_URL deve usar protocolo postgresql:// ou postgres://.');
     }
+    if (parsedUrl.searchParams.has('sslmode')) {
+      parsedUrl.searchParams.delete('sslmode');
+      DATABASE_URL = parsedUrl.toString();
+      warn('sslmode removido de DATABASE_URL; TLS será controlado por DATABASE_SSL.');
+    }
   } catch {
     error('DATABASE_URL inválida.');
   }
