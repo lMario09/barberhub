@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { pool } from '../db.js';
 import { AppError } from '../lib/errors.js';
@@ -44,23 +45,35 @@ interface PublicBarbershopDetailRow {
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-const publicAppointmentSchema = z.object({
-  serviceId: uuidSchema,
-  date: z
-    .string({ error: 'Informe a data do agendamento.' })
-    .trim()
-    .refine(isValidDateString, 'Informe uma data válida no formato YYYY-MM-DD.'),
-  time: z
-    .string({ error: 'Informe o horário do agendamento.' })
-    .trim()
-    .regex(TIME_REGEX, 'Informe um horário válido no formato HH:MM.')
-    .transform((value) => value.slice(0, 5)),
-  clientName: z
-    .string({ error: 'Informe seu nome.' })
-    .trim()
-    .min(2, 'Informe seu nome (pelo menos 2 caracteres).')
-    .max(100, 'O nome deve ter no máximo 100 caracteres.'),
-  clientPhone: phoneSchema.optional(),
+const publicAppointmentSchema = z
+  .object({
+    serviceId: uuidSchema,
+    date: z
+      .string({ error: 'Informe a data do agendamento.' })
+      .trim()
+      .refine(isValidDateString, 'Informe uma data válida no formato YYYY-MM-DD.'),
+    time: z
+      .string({ error: 'Informe o horário do agendamento.' })
+      .trim()
+      .regex(TIME_REGEX, 'Informe um horário válido no formato HH:MM.')
+      .transform((value) => value.slice(0, 5)),
+    clientName: z
+      .string({ error: 'Informe seu nome.' })
+      .trim()
+      .min(2, 'Informe seu nome (pelo menos 2 caracteres).')
+      .max(100, 'O nome deve ter no máximo 100 caracteres.'),
+    clientPhone: phoneSchema.optional(),
+  })
+  .strict();
+
+const publicBookingLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: {
+    error: 'Muitas solicitações de agendamento. Aguarde alguns minutos e tente novamente.',
+  },
 });
 
 export const publicRouter = Router();
@@ -264,9 +277,10 @@ publicRouter.get('/b/:slug/availability', async (req, res) => {
   });
 });
 
-publicRouter.post('/b/:slug/appointments', async (req, res) => {
+publicRouter.post('/b/:slug/appointments', publicBookingLimiter, async (req, res) => {
   const data = parseInput(publicAppointmentSchema, req.body);
-  const shop = await findActiveBarbershop(req.params.slug, false);
+  const slug = typeof req.params.slug === 'string' ? req.params.slug : '';
+  const shop = await findActiveBarbershop(slug, false);
 
   const serviceResult = await pool.query<{ id: string }>(
     `SELECT id FROM services WHERE id = $1 AND barbershop_id = $2 LIMIT 1`,
@@ -331,6 +345,18 @@ publicRouter.post('/b/:slug/appointments', async (req, res) => {
     `${APPOINTMENT_SELECT} WHERE a.id = $1 LIMIT 1`,
     [appointmentId],
   );
+  const created = serializeAppointment(createdResult.rows[0]!);
 
-  res.status(201).json({ appointment: serializeAppointment(createdResult.rows[0]!) });
+  // Confirmação pública sem dados sensíveis desnecessários (sem telefone/IDs internos extra).
+  res.status(201).json({
+    appointment: {
+      id: created.id,
+      serviceId: created.serviceId,
+      service: created.service,
+      clientName: created.clientName,
+      date: created.date,
+      time: created.time,
+      status: created.status,
+    },
+  });
 });

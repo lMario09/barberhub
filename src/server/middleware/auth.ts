@@ -1,9 +1,7 @@
 import type { Request, RequestHandler } from 'express';
-import jwt from 'jsonwebtoken';
 import { pool } from '../db.js';
-import { env } from '../env.js';
 import { AppError } from '../lib/errors.js';
-import { isUuid } from '../lib/schemas.js';
+import { verifySessionToken } from '../lib/session.js';
 import {
   serializeAuthUser,
   type AuthUser,
@@ -30,7 +28,8 @@ const USER_QUERY = `
     b.name AS barbershop_name,
     b.slug AS barbershop_slug,
     b.logo_url AS barbershop_logo_url,
-    b.active AS barbershop_active
+    b.active AS barbershop_active,
+    u.token_version
   FROM users u
   LEFT JOIN barbershops b ON b.id = u.barbershop_id
   WHERE u.id = $1
@@ -51,23 +50,24 @@ export const authenticate: RequestHandler = async (req, _res, next) => {
       throw new AppError(401, INVALID_SESSION_MESSAGE);
     }
 
-    let payload: string | jwt.JwtPayload;
-    try {
-      payload = jwt.verify(token, env.JWT_SECRET);
-    } catch {
+    const claims = verifySessionToken(token);
+    if (!claims) {
       throw new AppError(401, INVALID_SESSION_MESSAGE);
     }
 
-    const userId = typeof payload === 'object' ? payload.sub : undefined;
-    if (!userId || !isUuid(userId)) {
-      throw new AppError(401, INVALID_SESSION_MESSAGE);
-    }
+    type AuthUserRow = UserRow & {
+      barbershop_active: boolean | null;
+      token_version: number;
+    };
 
-    type AuthUserRow = UserRow & { barbershop_active: boolean | null };
-
-    const result = await pool.query<AuthUserRow>(USER_QUERY, [userId]);
+    const result = await pool.query<AuthUserRow>(USER_QUERY, [claims.userId]);
     const row = result.rows[0];
     if (!row) {
+      throw new AppError(401, INVALID_SESSION_MESSAGE);
+    }
+
+    // Sessões são revogadas ao trocar senha/e-mail (token_version) ou papel.
+    if (row.token_version !== claims.tokenVersion || row.role !== claims.role) {
       throw new AppError(401, INVALID_SESSION_MESSAGE);
     }
 

@@ -8,7 +8,11 @@ export const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 export function parseInput<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
   if (!result.success) {
-    throw new AppError(400, result.error.issues[0]?.message ?? 'Dados inválidos.');
+    const issue = result.error.issues[0];
+    if (issue?.code === 'unrecognized_keys') {
+      throw new AppError(400, 'A requisição contém campos não permitidos.');
+    }
+    throw new AppError(400, issue?.message ?? 'Dados inválidos.');
   }
   return result.data;
 }
@@ -51,9 +55,9 @@ export const priceCentsSchema = z
   .min(0, 'O preço não pode ser negativo.')
   .max(99_999_999, 'O preço informado é muito alto.');
 
-const HTTP_URL_REGEX = /^https?:\/\//i;
+const HTTPS_URL_REGEX = /^https:\/\//i;
 
-/** URL http(s) de imagem ou null (string vazia também vira null). */
+/** URL https de imagem ou null (string vazia também vira null). */
 export const imageUrlSchema = z.preprocess(
   (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
   z
@@ -61,7 +65,18 @@ export const imageUrlSchema = z.preprocess(
     .trim()
     .max(1000, 'A URL da imagem deve ter no máximo 1000 caracteres.')
     .url('Informe uma URL de imagem válida.')
-    .refine((value) => HTTP_URL_REGEX.test(value), 'Informe uma URL http(s) válida.')
+    .refine((value) => HTTPS_URL_REGEX.test(value), 'Informe uma URL https válida.')
+    .refine(
+      (value) => {
+        try {
+          const parsed = new URL(value);
+          return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+        } catch {
+          return false;
+        }
+      },
+      'Informe uma URL https válida.',
+    )
     .nullable(),
 );
 

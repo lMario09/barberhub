@@ -63,7 +63,9 @@ async function main() {
   try {
     await pool.query(
       `UPDATE users
-       SET email = $1, password_hash = COALESCE($2, password_hash)
+       SET email = $1,
+           password_hash = COALESCE($2, password_hash),
+           token_version = token_version + 1
        WHERE id = $3`,
       [nextEmail, newPasswordHash, admin.id],
     );
@@ -71,9 +73,8 @@ async function main() {
     if (newPasswordHash) {
       console.log('A senha do administrador foi alterada.');
     }
-    console.log(
-      'Sessões já abertas continuam válidas por até 8 horas. Para encerrá-las, altere o JWT_SECRET.',
-    );
+    console.log('Sessões abertas anteriormente foram revogadas automaticamente.');
+    console.log('Novos logins usam tokens de curta duração (1 hora).');
   } catch (error) {
     const pgError = error as { code?: string };
     if (pgError.code === '23505') {

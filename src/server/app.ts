@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { env } from './env.js';
 import { AppError } from './lib/errors.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
+import { rejectTenantOverride } from './middleware/tenant.js';
 import { adminRouter } from './routes/admin.js';
 import { appointmentsRouter } from './routes/appointments.js';
 import { authRouter } from './routes/auth.js';
@@ -21,7 +22,56 @@ export function createApp() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  app.use(helmet());
+  let supabaseOrigin: string | null = null;
+  if (env.SUPABASE_URL) {
+    try {
+      supabaseOrigin = new URL(env.SUPABASE_URL).origin;
+    } catch {
+      supabaseOrigin = null;
+    }
+  }
+
+  const contentSecurityPolicy = {
+    directives: {
+      defaultSrc: ["'none'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: [
+        "'self'",
+        'data:',
+        'blob:',
+        supabaseOrigin ?? 'https://*.supabase.co',
+      ].filter(Boolean),
+      fontSrc: ["'self'", 'data:'],
+      connectSrc: ["'self'"],
+      frameAncestors: ["'none'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      ...(env.NODE_ENV === 'production' ? { upgradeInsecureRequests: [] } : {}),
+    },
+  };
+
+  app.use(
+    helmet({
+      contentSecurityPolicy,
+      crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: { policy: 'same-site' },
+      frameguard: { action: 'deny' },
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+      hsts:
+        env.NODE_ENV === 'production'
+          ? { maxAge: 31536000, includeSubDomains: true, preload: false }
+          : false,
+    }),
+  );
+
+  // Cabeçalhos adicionais para respostas JSON da API.
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
 
   const normalizeOrigin = (origin: string) => origin.trim().replace(/\/+$/, '');
   const productionOrigin = 'https://barberhub-psi.vercel.app';
@@ -45,6 +95,10 @@ export function createApp() {
         }
         callback(new AppError(403, 'Origem não permitida.'));
       },
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+      credentials: false,
+      maxAge: 600,
     }),
   );
 
@@ -56,6 +110,7 @@ export function createApp() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/public', publicRouter);
+  app.use('/api/barbershop', rejectTenantOverride);
   app.use('/api/barbershop/services', createCatalogRouter('services'));
   app.use('/api/barbershop/products', createCatalogRouter('products'));
   app.use('/api/barbershop/schedules', schedulesRouter);

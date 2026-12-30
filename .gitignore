@@ -9,6 +9,18 @@ dist-ssr/
 .env.*
 !.env.example
 
+# Dumps e backups de banco/arquivos locais
+*.dump
+*.sql.gz
+*.bak
+*.backup
+pg_dump*
+uploads/
+tmp/
+.vercel/
+sql/schema.sql
+sql/
+
 # Logs
 logs/
 *.log

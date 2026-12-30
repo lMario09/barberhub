@@ -27,6 +27,7 @@ const scheduleItemSchema = z
     startTime: nullableTimeSchema,
     endTime: nullableTimeSchema,
   })
+  .strict()
   .superRefine((item, ctx) => {
     if (item.startTime === null && item.endTime === null) {
       if (item.enabled) {
@@ -60,6 +61,7 @@ const schedulesPayloadSchema = z
       .array(scheduleItemSchema)
       .length(7, 'Envie os horários dos 7 dias da semana.'),
   })
+  .strict()
   .superRefine((data, ctx) => {
     const uniqueDays = new Set(data.schedules.map((item) => item.dayOfWeek));
     if (uniqueDays.size !== 7) {

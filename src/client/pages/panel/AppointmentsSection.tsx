@@ -238,7 +238,7 @@ export function AppointmentsSection() {
                                 <a
                                   href={phoneLink}
                                   target="_blank"
-                                  rel="noreferrer"
+                                  rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1.5 text-subtle underline-offset-4 transition-colors hover:text-ink hover:underline"
                                 >
                                   <MessageCircle size={14} aria-hidden="true" />

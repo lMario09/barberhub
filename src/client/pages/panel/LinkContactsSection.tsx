@@ -277,7 +277,7 @@ export function LinkContactsSection() {
                 <a
                   href={publicUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="btn btn-secondary btn-sm"
                 >
                   <ExternalLink size={15} aria-hidden="true" />
@@ -347,7 +347,7 @@ export function LinkContactsSection() {
                       className="block w-full text-sm text-subtle file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-ink file:px-3.5 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
                     />
                     <p className="mt-1.5 text-xs text-subtle">
-                      {logoFile ? logoFile.name : 'PNG, JPG, WEBP ou SVG, até 5 MB.'}
+                      {logoFile ? logoFile.name : 'PNG, JPG ou WEBP, até 5 MB.'}
                     </p>
                   </div>
 

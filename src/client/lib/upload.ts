@@ -7,14 +7,13 @@ export const ACCEPTED_IMAGE_TYPES = [
   'image/png',
   'image/jpeg',
   'image/webp',
-  'image/svg+xml',
 ] as const
 
-export const IMAGE_ACCEPT_ATTRIBUTE = '.png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml'
+export const IMAGE_ACCEPT_ATTRIBUTE = '.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp'
 
 export function validateImageFile(file: File): string | null {
   if (!ACCEPTED_IMAGE_TYPES.includes(file.type as (typeof ACCEPTED_IMAGE_TYPES)[number])) {
-    return 'Formato inválido. Envie uma imagem PNG, JPG, WEBP ou SVG.'
+    return 'Formato inválido. Envie uma imagem PNG, JPG ou WEBP.'
   }
   if (file.size === 0) {
     return 'O arquivo selecionado está vazio.'

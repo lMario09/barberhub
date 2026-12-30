@@ -75,6 +75,16 @@ export interface Appointment {
   haircutId: string | null
 }
 
+export interface PublicAppointmentConfirmation {
+  id: string
+  serviceId: string | null
+  service: { id: string; name: string; priceCents: number } | null
+  clientName: string
+  date: string
+  time: string
+  status: AppointmentStatus
+}
+
 export interface HaircutRecord {
   id: string
   appointmentId: string | null

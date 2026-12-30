@@ -237,7 +237,7 @@ export function CatalogItemFormModal({
               className="block w-full text-sm text-subtle file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-ink file:px-3.5 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
             />
             <p className="mt-1.5 text-xs text-subtle">
-              {imageFile ? imageFile.name : 'PNG, JPG, WEBP ou SVG, até 5 MB.'}
+              {imageFile ? imageFile.name : 'PNG, JPG ou WEBP, até 5 MB.'}
             </p>
           </div>
         )}

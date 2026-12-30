@@ -38,6 +38,7 @@ const updateProfileSchema = z
     instagram: nullableInstagramSchema.optional(),
     slug: slugInputSchema.optional(),
   })
+  .strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Nenhuma alteração informada.',
   });
@@ -45,9 +46,27 @@ const updateProfileSchema = z
 function normalizeInstagram(value: string | null): string | null {
   if (value === null) return null;
 
-  let handle = value
-    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
-    .replace(/^instagram\.com\//i, '')
+  const raw = value.trim();
+  if (/^http:\/\//i.test(raw)) {
+    throw new AppError(
+      400,
+      'Use uma URL https:// do Instagram ou informe apenas o @usuário.',
+    );
+  }
+
+  let candidate = raw
+    .replace(/^https:\/\/(www\.)?instagram\.com\//i, '')
+    .replace(/^(www\.)?instagram\.com\//i, '');
+
+  // Se ainda houver protocolo/host (outro domínio), considera inválido.
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate) || candidate.includes('://')) {
+    throw new AppError(
+      400,
+      'Informe um Instagram válido (ex.: @suabarbearia ou https://instagram.com/suabarbearia).',
+    );
+  }
+
+  const handle = candidate
     .split(/[?#]/)[0]!
     .replace(/\/+$/, '')
     .replace(/^@+/, '')

@@ -11,11 +11,12 @@ export interface ImageUpload {
   originalname: string;
 }
 
+// SVG não é aceito: arquivos SVG podem conter scripts/eventos e são servidos
+// publicamente pelo Storage como documentos ativos. Apenas formatos raster.
 const MIME_EXTENSIONS: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/webp': 'webp',
-  'image/svg+xml': 'svg',
 };
 
 export const ACCEPTED_IMAGE_MIME_TYPES = Object.keys(MIME_EXTENSIONS);
@@ -114,13 +115,6 @@ function startsWithBytes(buffer: Buffer, bytes: number[], offset = 0): boolean {
   return bytes.every((byte, index) => buffer[offset + index] === byte);
 }
 
-function isValidSvg(buffer: Buffer): boolean {
-  const text = buffer.toString('utf8');
-  if (!/<svg[\s>]/i.test(text)) return false;
-  // SVGs são servidos publicamente; bloqueamos scripts e handlers inline.
-  return !/<script[\s>]|on[a-z]+\s*=|javascript:/i.test(text);
-}
-
 /**
  * Valida tipo e conteúdo real do arquivo e devolve a extensão a ser usada no Storage.
  * Lança AppError 400/413 com mensagem clara quando o arquivo não é aceito.
@@ -129,7 +123,7 @@ export function resolveImageExtension(file: ImageUpload): string {
   const mimetype = file.mimetype.toLowerCase();
   const extension = MIME_EXTENSIONS[mimetype];
   if (!extension) {
-    throw new AppError(400, 'Formato inválido. Envie uma imagem PNG, JPG, WEBP ou SVG.');
+    throw new AppError(400, 'Formato inválido. Envie uma imagem PNG, JPG ou WEBP.');
   }
   if (file.size === 0 || file.buffer.length === 0) {
     throw new AppError(400, 'O arquivo enviado está vazio.');
@@ -151,10 +145,6 @@ export function resolveImageExtension(file: ImageUpload): string {
   ) {
     throw new AppError(400, 'Arquivo WEBP inválido.');
   }
-  if (extension === 'svg' && !isValidSvg(buffer)) {
-    throw new AppError(400, 'Arquivo SVG inválido ou com conteúdo não permitido.');
-  }
-
   return extension;
 }
 
@@ -184,7 +174,8 @@ export async function uploadImageToStorage(
 
   const baseUrl = env.SUPABASE_URL.replace(/\/+$/, '');
   const bucket = env.SUPABASE_STORAGE_BUCKET || 'barberhub';
-  const objectPath = `${folder}/${Date.now()}-${randomUUID().slice(0, 8)}.${extension}`;
+  // Nome imprevisível (UUID completo) dentro da pasta prefixada pela barbearia.
+  const objectPath = `${folder}/${randomUUID()}.${extension}`;
   const encodedPath = objectPath.split('/').map(encodeURIComponent).join('/');
   const endpoint = `${baseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${encodedPath}`;
 

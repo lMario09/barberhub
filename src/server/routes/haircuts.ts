@@ -16,7 +16,7 @@ import {
 import { BUSINESS_TIMEZONE, parseLocalDateTime } from '../lib/time.js';
 import { authenticate, requireBarbershopId, requireRole } from '../middleware/auth.js';
 
-const idParamsSchema = z.object({ id: uuidSchema });
+const idParamsSchema = z.object({ id: uuidSchema }).strict();
 
 const nullableUuidSchema = z.preprocess(
   (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
@@ -31,13 +31,15 @@ const localDateTimeSchema = z
     'Informe uma data e hora válidas.',
   );
 
-const createHaircutSchema = z.object({
-  serviceId: nullableUuidSchema.optional(),
-  priceCents: priceCentsSchema,
-  performedAt: localDateTimeSchema,
-  notes: notesSchema.optional(),
-  appointmentId: nullableUuidSchema.optional(),
-});
+const createHaircutSchema = z
+  .object({
+    serviceId: nullableUuidSchema.optional(),
+    priceCents: priceCentsSchema,
+    performedAt: localDateTimeSchema,
+    notes: notesSchema.optional(),
+    appointmentId: nullableUuidSchema.optional(),
+  })
+  .strict();
 
 const updateHaircutSchema = z
   .object({
@@ -47,6 +49,7 @@ const updateHaircutSchema = z
     notes: notesSchema.optional(),
     appointmentId: nullableUuidSchema.optional(),
   })
+  .strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Nenhuma alteração informada.',
   });

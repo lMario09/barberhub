@@ -47,7 +47,7 @@ export function BarbershopPanelPage() {
           <a
             href={publicPath}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="btn btn-ghost btn-sm"
             title="Ver página pública"
           >

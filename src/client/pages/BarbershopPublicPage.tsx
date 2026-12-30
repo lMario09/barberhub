@@ -21,9 +21,9 @@ import {
 import { formatPrice } from '../lib/format'
 import { WEEK_DAYS, findSchedule } from '../lib/schedule'
 import type {
-  Appointment,
   AvailabilityResponse,
   CatalogItem,
+  PublicAppointmentConfirmation,
   PublicBarbershopDetail,
 } from '../types'
 
@@ -236,7 +236,7 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
     setNotice(null)
 
     try {
-      const data = await api<{ appointment: Appointment }>(
+      const data = await api<{ appointment: PublicAppointmentConfirmation }>(
         `/api/public/b/${encodeURIComponent(slug)}/appointments`,
         {
           method: 'POST',
@@ -485,7 +485,7 @@ function ContactsSection({
           <a
             href={phoneLink}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="flex items-center gap-3 rounded-xl border border-border bg-surface p-4 transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-ink">
@@ -506,7 +506,7 @@ function ContactsSection({
           <a
             href={instagramLink}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="flex items-center gap-3 rounded-xl border border-border bg-surface p-4 transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-ink">

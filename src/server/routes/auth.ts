@@ -1,29 +1,40 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { pool } from '../db.js';
-import { env } from '../env.js';
 import { AppError } from '../lib/errors.js';
 import { parseInput } from '../lib/schemas.js';
-import { serializeAuthUser, type UserRole, type UserRow } from '../lib/serializers.js';
+import { signSessionToken } from '../lib/session.js';
+import { serializeAuthUser, type UserRow } from '../lib/serializers.js';
 import { authenticate } from '../middleware/auth.js';
 
-const loginSchema = z.object({
-  email: z.string().trim().min(1, 'Informe o e-mail.').max(255, 'E-mail inválido.'),
-  password: z.string().min(1, 'Informe a senha.').max(200, 'Senha inválida.'),
-});
+const loginSchema = z
+  .object({
+    email: z.string().trim().min(1, 'Informe o e-mail.').max(255, 'E-mail inválido.'),
+    password: z.string().min(1, 'Informe a senha.').max(72, 'Senha inválida.'),
+  })
+  .strict();
+
+// Hash fictício (round 12) usado quando o e-mail não existe, para manter o
+// tempo de resposta do bcrypt semelhante e evitar enumeração de contas.
+const DUMMY_PASSWORD_HASH =
+  '$2b$12$JYaRcsSRGiH02jHP2QpdfukI6YRukC0/MvP3wrmslZpef1A3iV2bm';
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 20,
+  limit: 10,
+  skipSuccessfulRequests: true,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: 'Muitas tentativas de login. Aguarde alguns minutos e tente novamente.' },
 });
 
-type LoginRow = UserRow & { password_hash: string; barbershop_active: boolean | null };
+type LoginRow = UserRow & {
+  password_hash: string;
+  barbershop_active: boolean | null;
+  token_version: number;
+};
 
 export const authRouter = Router();
 
@@ -41,7 +52,8 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
        b.name AS barbershop_name,
        b.slug AS barbershop_slug,
        b.logo_url AS barbershop_logo_url,
-       b.active AS barbershop_active
+       b.active AS barbershop_active,
+       u.token_version
      FROM users u
      LEFT JOIN barbershops b ON b.id = u.barbershop_id
      WHERE u.email = $1
@@ -50,7 +62,10 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
   );
 
   const row = result.rows[0];
-  const passwordMatches = row ? await bcrypt.compare(data.password, row.password_hash) : false;
+  const passwordMatches = await bcrypt.compare(
+    data.password,
+    row?.password_hash ?? DUMMY_PASSWORD_HASH,
+  );
 
   if (!row || !passwordMatches) {
     throw new AppError(401, 'E-mail ou senha inválidos.');
@@ -66,9 +81,10 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
   }
 
   const user = serializeAuthUser(row);
-  const token = jwt.sign({ role: user.role satisfies UserRole }, env.JWT_SECRET, {
-    subject: user.id,
-    expiresIn: '8h',
+  const token = signSessionToken({
+    userId: user.id,
+    role: user.role,
+    tokenVersion: row.token_version,
   });
 
   res.json({ token, user });

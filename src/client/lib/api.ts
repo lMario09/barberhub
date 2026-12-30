@@ -43,7 +43,12 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
 
   let response: Response
   try {
-    response = await fetch(`${API_BASE}${path}`, { ...init, headers, body: payload })
+    response = await fetch(`${API_BASE}${path}`, {
+      credentials: 'omit',
+      ...init,
+      headers,
+      body: payload,
+    })
   } catch {
     throw new ApiError(
       'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.',

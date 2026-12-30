@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import multer from 'multer';
 import { z } from 'zod';
 import { pool } from '../db.js';
@@ -30,7 +31,7 @@ const upload = multer({
 });
 
 function getUploadedFile(req: Request): Express.Multer.File {
-  const file = Array.isArray(req.files) ? req.files[0] : undefined;
+  const file = req.file;
   if (!file) {
     throw new AppError(400, 'Selecione uma imagem para enviar.');
   }
@@ -46,14 +47,44 @@ function toImageUpload(file: Express.Multer.File) {
   };
 }
 
-const productIdBodySchema = z.object({ productId: uuidSchema });
+const uploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Muitos uploads em pouco tempo. Aguarde alguns minutos e tente novamente.' },
+});
+
+const emptyBodySchema = z.object({}).strict();
+
+const productIdFieldsSchema = z
+  .object({
+    productId: uuidSchema.optional(),
+    product_id: uuidSchema.optional(),
+  })
+  .strict();
+
+function parseProductId(req: Request): string | null {
+  const body = parseInput(productIdFieldsSchema, req.body ?? {});
+  const query = parseInput(productIdFieldsSchema, req.query ?? {});
+
+  const bodyId = body.productId ?? body.product_id ?? null;
+  const queryId = query.productId ?? query.product_id ?? null;
+
+  if (bodyId && queryId && bodyId !== queryId) {
+    throw new AppError(400, 'productId divergente entre corpo e query string.');
+  }
+
+  return bodyId ?? queryId;
+}
 
 export const uploadsRouter = Router();
 
-uploadsRouter.use(authenticate, requireRole('BARBERSHOP'));
+uploadsRouter.use(authenticate, requireRole('BARBERSHOP'), uploadLimiter);
 
-uploadsRouter.post('/logo', upload.any(), async (req, res) => {
+uploadsRouter.post('/logo', upload.single('file'), async (req, res) => {
   const barbershopId = requireBarbershopId(req);
+  parseInput(emptyBodySchema, req.body ?? {});
   const file = getUploadedFile(req);
 
   const stored = await uploadImageToStorage(
@@ -81,20 +112,10 @@ uploadsRouter.post('/logo', upload.any(), async (req, res) => {
   });
 });
 
-uploadsRouter.post('/product-image', upload.any(), async (req, res) => {
+uploadsRouter.post('/product-image', upload.single('file'), async (req, res) => {
   const barbershopId = requireBarbershopId(req);
   const file = getUploadedFile(req);
-
-  const rawProductId =
-    (typeof req.body?.productId === 'string' && req.body.productId) ||
-    (typeof req.body?.product_id === 'string' && req.body.product_id) ||
-    (typeof req.query.productId === 'string' && req.query.productId) ||
-    (typeof req.query.product_id === 'string' && req.query.product_id) ||
-    '';
-
-  const productId = rawProductId
-    ? parseInput(productIdBodySchema, { productId: rawProductId }).productId
-    : null;
+  const productId = parseProductId(req);
 
   if (!productId) {
     const stored = await uploadImageToStorage(

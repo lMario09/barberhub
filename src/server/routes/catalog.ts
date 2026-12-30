@@ -22,16 +22,22 @@ const RESOURCE_COPY: Record<CatalogResource, { singular: string; notFound: strin
   products: { singular: 'Produto', notFound: 'Produto não encontrado.' },
 };
 
-const baseItemSchema = z.object({
-  name: itemNameSchema,
-  priceCents: priceCentsSchema,
-});
+const baseItemSchema = z
+  .object({
+    name: itemNameSchema,
+    priceCents: priceCentsSchema,
+  })
+  .strict();
 
-const productItemSchema = baseItemSchema.extend({
-  imageUrl: imageUrlSchema.optional(),
-});
+const productItemSchema = z
+  .object({
+    name: itemNameSchema,
+    priceCents: priceCentsSchema,
+    imageUrl: imageUrlSchema.optional(),
+  })
+  .strict();
 
-const idParamsSchema = z.object({ id: uuidSchema });
+const idParamsSchema = z.object({ id: uuidSchema }).strict();
 
 /**
  * CRUD de serviços ou produtos da barbearia autenticada.

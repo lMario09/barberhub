@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL,
   barbershop_id UUID REFERENCES barbershops(id) ON DELETE CASCADE,
+  token_version INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT users_email_unique UNIQUE (email),
   CONSTRAINT users_barbershop_unique UNIQUE (barbershop_id),
@@ -36,6 +37,9 @@ CREATE TABLE IF NOT EXISTS users (
     OR (role = 'BARBERSHOP' AND barbershop_id IS NOT NULL)
   )
 );
+
+-- Revogação de sessões JWT: incrementada quando e-mail/senha são alterados.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS services (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -131,3 +135,15 @@ ALTER TABLE products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE schedules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE appointments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE haircut_records ENABLE ROW LEVEL SECURITY;
+
+-- Em projetos Supabase, remove privilégios diretos das roles públicas/autenticadas.
+-- (As policies de RLS continuam sem permissões, e a API usa a conexão direta do servidor.)
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    REVOKE ALL ON TABLE barbershops, users, services, products, schedules, appointments, haircut_records FROM anon;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    REVOKE ALL ON TABLE barbershops, users, services, products, schedules, appointments, haircut_records FROM authenticated;
+  END IF;
+END $$;

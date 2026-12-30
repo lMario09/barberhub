@@ -34,20 +34,22 @@ const ADMIN_BARBERSHOP_SELECT = `
   LEFT JOIN users u ON u.barbershop_id = b.id
 `;
 
-const idParamsSchema = z.object({ id: uuidSchema });
+const idParamsSchema = z.object({ id: uuidSchema }).strict();
 
 const slugInputSchema = z
   .string({ error: 'Slug inválido.' })
   .trim()
   .max(MAX_SLUG_INPUT_LENGTH, 'O slug deve ter no máximo 100 caracteres.');
 
-const createBarbershopSchema = z.object({
-  name: barbershopNameSchema,
-  slug: slugInputSchema.optional(),
-  email: emailSchema,
-  password: passwordSchema,
-  active: z.boolean().optional().default(true),
-});
+const createBarbershopSchema = z
+  .object({
+    name: barbershopNameSchema,
+    slug: slugInputSchema.optional(),
+    email: emailSchema,
+    password: passwordSchema,
+    active: z.boolean().optional().default(true),
+  })
+  .strict();
 
 const updateBarbershopSchema = z
   .object({
@@ -57,6 +59,7 @@ const updateBarbershopSchema = z
     email: emailSchema.optional(),
     password: passwordSchema.optional(),
   })
+  .strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Nenhuma alteração informada.',
   });
@@ -178,7 +181,9 @@ adminRouter.put('/barbershops/:id', async (req, res) => {
 
     if (data.email !== undefined) {
       const emailResult = await client.query(
-        `UPDATE users SET email = $1 WHERE barbershop_id = $2`,
+        `UPDATE users
+         SET email = $1, token_version = token_version + 1
+         WHERE barbershop_id = $2`,
         [data.email, id],
       );
       if (emailResult.rowCount === 0) {
@@ -188,7 +193,9 @@ adminRouter.put('/barbershops/:id', async (req, res) => {
 
     if (passwordHash) {
       const passwordResult = await client.query(
-        `UPDATE users SET password_hash = $1 WHERE barbershop_id = $2`,
+        `UPDATE users
+         SET password_hash = $1, token_version = token_version + 1
+         WHERE barbershop_id = $2`,
         [passwordHash, id],
       );
       if (passwordResult.rowCount === 0) {

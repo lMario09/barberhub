@@ -14,11 +14,13 @@ import {
 } from '../lib/serializers.js';
 import { authenticate, requireBarbershopId, requireRole } from '../middleware/auth.js';
 
-const idParamsSchema = z.object({ id: uuidSchema });
+const idParamsSchema = z.object({ id: uuidSchema }).strict();
 
-const updateAppointmentSchema = z.object({
-  status: appointmentStatusSchema,
-});
+const updateAppointmentSchema = z
+  .object({
+    status: appointmentStatusSchema,
+  })
+  .strict();
 
 export const appointmentsRouter = Router();
 
