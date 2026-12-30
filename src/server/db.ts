@@ -8,11 +8,15 @@ export type DbClient = pg.PoolClient;
 export const pool = new Pool({
   connectionString: env.DATABASE_URL,
   ssl: env.DATABASE_SSL
-    ? { rejectUnauthorized: env.DATABASE_SSL_REJECT_UNAUTHORIZED }
+    ? {
+        rejectUnauthorized: env.DATABASE_SSL_REJECT_UNAUTHORIZED,
+        ca: env.DATABASE_SSL_CA,
+      }
     : undefined,
-  max: 10,
-  idleTimeoutMillis: 30_000,
+  max: 1,
+  idleTimeoutMillis: 10_000,
   connectionTimeoutMillis: 10_000,
+  allowExitOnIdle: true,
 });
 
 pool.on('error', (error) => {
