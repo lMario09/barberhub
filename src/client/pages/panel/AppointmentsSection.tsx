@@ -1,6 +1,7 @@
 import {
   CalendarDays,
   CheckCircle2,
+  Loader2,
   MessageCircle,
   RefreshCw,
   XCircle,
@@ -42,9 +43,12 @@ export function AppointmentsSection() {
   const [appointments, setAppointments] = useState<Appointment[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [filter, setFilter] = useState<FilterValue>('TODOS')
   const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const [concludeTarget, setConcludeTarget] = useState<Appointment | null>(null)
+  const [concludeError, setConcludeError] = useState<string | null>(null)
   const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null)
   const [cancelError, setCancelError] = useState<string | null>(null)
 
@@ -65,6 +69,9 @@ export function AppointmentsSection() {
         setAppointments(null)
         setLoadError(getErrorMessage(error))
       })
+      .finally(() => {
+        if (!cancelled) setRefreshing(false)
+      })
 
     return () => {
       cancelled = true
@@ -72,31 +79,36 @@ export function AppointmentsSection() {
   }, [reloadKey])
 
   function refresh() {
+    if (appointments !== null) setRefreshing(true)
     setReloadKey((key) => key + 1)
   }
 
   function retry() {
     setAppointments(null)
     setLoadError(null)
+    setRefreshing(false)
     refresh()
   }
 
-  async function handleConclude(appointment: Appointment) {
-    setUpdatingId(appointment.id)
-    setNotice(null)
+  async function handleConfirmConclude() {
+    if (!concludeTarget) return
+
+    setUpdatingId(concludeTarget.id)
+    setConcludeError(null)
 
     try {
       await api<{ appointment: Appointment }>(
-        `/api/barbershop/appointments/${appointment.id}`,
+        `/api/barbershop/appointments/${concludeTarget.id}`,
         { method: 'PATCH', body: { status: 'CONCLUIDO' } },
       )
+      setConcludeTarget(null)
       setNotice({
         variant: 'success',
         message: 'Agendamento concluído e corte registrado com sucesso.',
       })
       refresh()
     } catch (error) {
-      setNotice({ variant: 'error', message: getErrorMessage(error) })
+      setConcludeError(getErrorMessage(error))
     } finally {
       setUpdatingId(null)
     }
@@ -140,9 +152,19 @@ export function AppointmentsSection() {
             cancelados.
           </p>
         </div>
-        <button type="button" className="btn btn-secondary self-start sm:self-auto" onClick={refresh}>
-          <RefreshCw size={15} aria-hidden="true" />
-          Atualizar
+        <button
+          type="button"
+          className="btn btn-secondary self-start sm:self-auto"
+          onClick={refresh}
+          disabled={refreshing}
+          aria-busy={refreshing}
+        >
+          {refreshing ? (
+            <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+          ) : (
+            <RefreshCw size={15} aria-hidden="true" />
+          )}
+          {refreshing ? 'Atualizando...' : 'Atualizar'}
         </button>
       </div>
 
@@ -170,7 +192,7 @@ export function AppointmentsSection() {
         <EmptyState
           icon={<CalendarDays size={20} aria-hidden="true" />}
           title="Nenhum agendamento ainda."
-          description="Quando um cliente agendar pela sua página pública, o agendamento aparecerá aqui."
+          description="Compartilhe o link da sua página pública na aba Link & Contatos. Quando um cliente agendar, o agendamento aparecerá aqui."
         />
       )}
 
@@ -185,7 +207,7 @@ export function AppointmentsSection() {
                   type="button"
                   aria-pressed={isActive}
                   onClick={() => setFilter(item.value)}
-                  className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
+                  className={`inline-flex min-h-11 items-center rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:min-h-0 ${
                     isActive
                       ? 'border-ink bg-ink text-white'
                       : 'border-border bg-surface text-subtle hover:border-ink hover:text-ink'
@@ -198,11 +220,18 @@ export function AppointmentsSection() {
           </div>
 
           {filtered.length === 0 ? (
-            <div className="card px-5 py-8 text-center text-sm text-subtle">
-              Nenhum agendamento com este status.
+            <div className="card flex flex-col items-center gap-3 px-5 py-8 text-center text-sm text-subtle">
+              <p>Nenhum agendamento com este status.</p>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setFilter('TODOS')}
+              >
+                Ver todos
+              </button>
             </div>
           ) : (
-            <div className="card overflow-hidden">
+            <div className="card overflow-hidden" aria-busy={refreshing}>
               <ul className="divide-y divide-border">
                 {filtered.map((appointment) => {
                   const isUpdating = updatingId === appointment.id
@@ -239,7 +268,7 @@ export function AppointmentsSection() {
                                   href={phoneLink}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 text-subtle underline-offset-4 transition-colors hover:text-ink hover:underline"
+                                  className="inline-flex min-h-11 items-center gap-1.5 text-subtle underline-offset-4 transition-colors hover:text-ink hover:underline sm:min-h-0"
                                 >
                                   <MessageCircle size={14} aria-hidden="true" />
                                   {appointment.clientPhone}
@@ -255,11 +284,16 @@ export function AppointmentsSection() {
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
-                              onClick={() => void handleConclude(appointment)}
+                              onClick={() => {
+                                setConcludeError(null)
+                                setConcludeTarget(appointment)
+                              }}
                               disabled={updatingId !== null}
                             >
                               <CheckCircle2 size={15} aria-hidden="true" />
-                              {isUpdating ? 'Salvando...' : 'Concluir'}
+                              {isUpdating && concludeTarget?.id === appointment.id
+                                ? 'Salvando...'
+                                : 'Concluir'}
                             </button>
                             <button
                               type="button"
@@ -284,6 +318,23 @@ export function AppointmentsSection() {
           )}
         </>
       )}
+
+      <ConfirmDialog
+        open={concludeTarget !== null}
+        title="Concluir agendamento"
+        confirmLabel="Concluir agendamento"
+        description={
+          concludeTarget
+            ? `Concluir o agendamento de ${concludeTarget.clientName} em ${formatDateBR(concludeTarget.date)} às ${concludeTarget.time}? Um corte será registrado automaticamente para este atendimento.`
+            : ''
+        }
+        loading={concludeTarget !== null && updatingId === concludeTarget.id}
+        error={concludeError}
+        onCancel={() => {
+          if (updatingId === null) setConcludeTarget(null)
+        }}
+        onConfirm={() => void handleConfirmConclude()}
+      />
 
       <ConfirmDialog
         open={cancelTarget !== null}

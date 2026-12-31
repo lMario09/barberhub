@@ -1,35 +1,125 @@
 import { X } from 'lucide-react'
-import { useEffect, useId, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 interface ModalProps {
   open: boolean
   title: string
   description?: string
+  describedBy?: string
   onClose: () => void
   busy?: boolean
   children: ReactNode
 }
 
-export function Modal({ open, title, description, onClose, busy = false, children }: ModalProps) {
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'textarea:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',')
+
+export function Modal({
+  open,
+  title,
+  description,
+  describedBy,
+  onClose,
+  busy = false,
+  children,
+}: ModalProps) {
   const titleId = useId()
+  const descriptionId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  const busyRef = useRef(busy)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+    busyRef.current = busy
+  }, [onClose, busy])
 
   useEffect(() => {
     if (!open) return
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) onClose()
-    }
-
+    const dialog = dialogRef.current
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
+
+    // Foca o campo de formulário (ou elemento marcado) ao abrir, sem roubar o
+    // foco do autoFocus do React quando ele já estiver dentro do diálogo.
+    const focusFrame = window.requestAnimationFrame(() => {
+      if (!dialog || dialog.contains(document.activeElement)) return
+      const preferred = dialog.querySelector<HTMLElement>('[data-autofocus]')
+      const formField = dialog.querySelector<HTMLElement>(
+        'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
+      )
+      const firstFocusable = dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
+      const target = preferred ?? formField ?? firstFocusable ?? dialog
+      target.focus()
+    })
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (!busyRef.current) {
+          event.preventDefault()
+          onCloseRef.current()
+        }
+        return
+      }
+
+      if (event.key !== 'Tab' || !dialog) return
+
+      const focusables = Array.from(
+        dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter((element) => element.getClientRects().length > 0)
+
+      if (focusables.length === 0) {
+        event.preventDefault()
+        dialog.focus()
+        return
+      }
+
+      const first = focusables[0]!
+      const last = focusables[focusables.length - 1]!
+      const active = document.activeElement as HTMLElement | null
+
+      if (!active || !dialog.contains(active)) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+        return
+      }
+
+      if (event.shiftKey && active === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
     document.addEventListener('keydown', handleKeyDown)
 
     return () => {
-      document.body.style.overflow = previousOverflow
+      window.cancelAnimationFrame(focusFrame)
       document.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = previousOverflow
+      if (previouslyFocused) {
+        window.requestAnimationFrame(() => {
+          if (document.contains(previouslyFocused) && !previouslyFocused.matches(':disabled')) {
+            previouslyFocused.focus()
+            if (document.activeElement === previouslyFocused) return
+          }
+          document.getElementById('conteudo-principal')?.focus({ preventScroll: true })
+        })
+      }
     }
-  }, [open, busy, onClose])
+  }, [open])
 
   if (!open) return null
 
@@ -41,17 +131,24 @@ export function Modal({ open, title, description, onClose, busy = false, childre
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative max-h-[92vh] w-full overflow-y-auto rounded-t-2xl border border-border bg-surface shadow-xl sm:max-w-md sm:rounded-2xl"
+        aria-describedby={describedBy ?? (description ? descriptionId : undefined)}
+        tabIndex={-1}
+        className="relative max-h-[92vh] w-full overflow-y-auto rounded-t-2xl border border-border bg-surface pb-[env(safe-area-inset-bottom)] shadow-xl outline-none sm:max-w-md sm:rounded-2xl sm:pb-0"
       >
         <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-4 sm:px-6 sm:pt-6">
           <div className="min-w-0">
             <h2 id={titleId} className="text-base font-semibold tracking-tight text-ink">
               {title}
             </h2>
-            {description && <p className="mt-1 text-sm leading-relaxed text-subtle">{description}</p>}
+            {description && (
+              <p id={descriptionId} className="mt-1 text-sm leading-relaxed text-subtle">
+                {description}
+              </p>
+            )}
           </div>
           <button
             type="button"

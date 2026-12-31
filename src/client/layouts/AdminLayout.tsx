@@ -16,7 +16,7 @@ export function AdminLayout() {
             to={tab.to}
             end={tab.end}
             className={({ isActive }) =>
-              `-mb-px border-b-2 px-0.5 pb-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
+              `-mb-px inline-flex min-h-11 items-center border-b-2 px-0.5 pb-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:min-h-0 ${
                 isActive
                   ? 'border-ink text-ink'
                   : 'border-transparent text-subtle hover:text-ink'

@@ -1,5 +1,6 @@
 import { Link, Outlet } from 'react-router-dom'
 import { Brand } from '../components/Brand'
+import { SkipLink } from '../components/SkipLink'
 import { useAuth } from '../context/auth-context'
 import { roleHome } from '../lib/routes'
 
@@ -8,8 +9,9 @@ export function PublicLayout() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <SkipLink />
       <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex h-16 w-full max-w-4xl items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-16 w-full max-w-4xl items-center justify-between gap-3 px-4 sm:px-6">
           <Brand />
           {user ? (
             <Link to={roleHome(user.role)} className="btn btn-ghost btn-sm">
@@ -23,7 +25,7 @@ export function PublicLayout() {
         </div>
       </header>
 
-      <main className="flex-1">
+      <main id="conteudo-principal" tabIndex={-1} className="flex-1 outline-none">
         <Outlet />
       </main>
 

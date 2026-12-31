@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Alert } from '../../components/Alert'
 import { Modal } from '../../components/Modal'
 import { api, getErrorMessage } from '../../lib/api'
@@ -13,6 +13,13 @@ interface BarbershopFormModalProps {
   onSaved: (message: string) => void
 }
 
+interface FieldErrors {
+  name?: string
+  slug?: string
+  email?: string
+  password?: string
+}
+
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export function BarbershopFormModal({
@@ -22,6 +29,10 @@ export function BarbershopFormModal({
   onSaved,
 }: BarbershopFormModalProps) {
   const isEdit = mode === 'edit'
+  const nameRef = useRef<HTMLInputElement>(null)
+  const slugRef = useRef<HTMLInputElement>(null)
+  const emailRef = useRef<HTMLInputElement>(null)
+  const passwordRef = useRef<HTMLInputElement>(null)
 
   const [name, setName] = useState(barbershop?.name ?? '')
   const [slug, setSlug] = useState(barbershop?.slug ?? '')
@@ -29,6 +40,7 @@ export function BarbershopFormModal({
   const [email, setEmail] = useState(barbershop?.email ?? '')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [saving, setSaving] = useState(false)
 
   const previewSlug = slugify(slug) || slugify(name) || '...'
@@ -36,11 +48,17 @@ export function BarbershopFormModal({
   function handleNameChange(value: string) {
     setName(value)
     if (!slugTouched) setSlug(slugify(value))
+    if (fieldErrors.name) {
+      setFieldErrors((current) => ({ ...current, name: undefined }))
+    }
   }
 
   function handleSlugChange(value: string) {
     setSlug(value)
     setSlugTouched(true)
+    if (fieldErrors.slug) {
+      setFieldErrors((current) => ({ ...current, slug: undefined }))
+    }
   }
 
   function handleSlugBlur() {
@@ -59,32 +77,49 @@ export function BarbershopFormModal({
     const trimmedName = name.trim()
     const normalizedSlug = slugify(slug) || slugify(trimmedName)
     const trimmedEmail = email.trim().toLowerCase()
+    const nextErrors: FieldErrors = {}
 
     if (trimmedName.length < 2) {
-      setError('O nome da barbearia deve ter pelo menos 2 caracteres.')
-      return
+      nextErrors.name = 'O nome da barbearia deve ter pelo menos 2 caracteres.'
+    } else if (trimmedName.length > 100) {
+      nextErrors.name = 'O nome da barbearia deve ter no máximo 100 caracteres.'
     }
-    if (trimmedName.length > 100) {
-      setError('O nome da barbearia deve ter no máximo 100 caracteres.')
-      return
+
+    if (slugTouched && slug.trim() && !slugify(slug)) {
+      nextErrors.slug = 'Informe um endereço válido usando letras, números e hífens.'
+    } else if (normalizedSlug.length > 100) {
+      nextErrors.slug = 'O endereço público deve ter no máximo 100 caracteres.'
     }
+
     if (!EMAIL_REGEX.test(trimmedEmail)) {
-      setError('Informe um e-mail válido.')
-      return
+      nextErrors.email = 'Informe um e-mail válido.'
     }
-    if (!isEdit && password.length < 8) {
-      setError('A senha deve ter pelo menos 8 caracteres.')
-      return
+
+    const requiresPassword = !isEdit
+    if (requiresPassword && password.length < 8) {
+      nextErrors.password = 'A senha deve ter pelo menos 8 caracteres.'
+    } else if (isEdit && password.length > 0 && password.length < 8) {
+      nextErrors.password = 'A nova senha deve ter pelo menos 8 caracteres.'
+    } else if (password.length > 72) {
+      nextErrors.password = 'A senha deve ter no máximo 72 caracteres.'
     }
-    if (isEdit && password.length > 0 && password.length < 8) {
-      setError('A nova senha deve ter pelo menos 8 caracteres.')
-      return
-    }
-    if (password.length > 72) {
-      setError('A senha deve ter no máximo 72 caracteres.')
+
+    if (
+      nextErrors.name ||
+      nextErrors.slug ||
+      nextErrors.email ||
+      nextErrors.password
+    ) {
+      setFieldErrors(nextErrors)
+      setError(null)
+      if (nextErrors.name) nameRef.current?.focus()
+      else if (nextErrors.slug) slugRef.current?.focus()
+      else if (nextErrors.email) emailRef.current?.focus()
+      else passwordRef.current?.focus()
       return
     }
 
+    setFieldErrors({})
     setSaving(true)
     setError(null)
 
@@ -142,9 +177,10 @@ export function BarbershopFormModal({
 
         <div>
           <label htmlFor="shop-name" className="label">
-            Nome da barbearia
+            Nome da barbearia <span className="font-normal text-danger" aria-hidden="true">*</span>
           </label>
           <input
+            ref={nameRef}
             id="shop-name"
             name="name"
             type="text"
@@ -156,7 +192,14 @@ export function BarbershopFormModal({
             disabled={saving}
             autoFocus
             required
+            aria-invalid={Boolean(fieldErrors.name)}
+            aria-describedby={fieldErrors.name ? 'shop-name-error' : undefined}
           />
+          {fieldErrors.name && (
+            <p id="shop-name-error" className="mt-1.5 text-xs text-danger">
+              {fieldErrors.name}
+            </p>
+          )}
         </div>
 
         <div>
@@ -164,6 +207,7 @@ export function BarbershopFormModal({
             Slug <span className="font-normal text-subtle">(opcional)</span>
           </label>
           <input
+            ref={slugRef}
             id="shop-slug"
             name="slug"
             type="text"
@@ -174,11 +218,19 @@ export function BarbershopFormModal({
             onBlur={handleSlugBlur}
             maxLength={100}
             disabled={saving}
+            aria-invalid={Boolean(fieldErrors.slug)}
+            aria-describedby={fieldErrors.slug ? 'shop-slug-error' : 'shop-slug-hint'}
           />
-          <p className="mt-1.5 text-xs leading-relaxed text-subtle">
-            Endereço público:{' '}
-            <span className="font-mono text-ink">/b/{previewSlug}</span>
-          </p>
+          {fieldErrors.slug ? (
+            <p id="shop-slug-error" className="mt-1.5 text-xs text-danger">
+              {fieldErrors.slug}
+            </p>
+          ) : (
+            <p id="shop-slug-hint" className="mt-1.5 text-xs leading-relaxed text-subtle">
+              Endereço público:{' '}
+              <span className="font-mono text-ink">/b/{previewSlug}</span>
+            </p>
+          )}
         </div>
 
         <div className="border-t border-border pt-5">
@@ -188,46 +240,74 @@ export function BarbershopFormModal({
 
         <div>
           <label htmlFor="shop-email" className="label">
-            E-mail
+            E-mail <span className="font-normal text-danger" aria-hidden="true">*</span>
           </label>
           <input
+            ref={emailRef}
             id="shop-email"
             name="email"
             type="email"
             className="input"
             placeholder="acesso@barbearia.com"
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              setEmail(event.target.value)
+              if (fieldErrors.email) {
+                setFieldErrors((current) => ({ ...current, email: undefined }))
+              }
+            }}
             maxLength={255}
             autoComplete="off"
             disabled={saving}
             required
+            aria-invalid={Boolean(fieldErrors.email)}
+            aria-describedby={fieldErrors.email ? 'shop-email-error' : undefined}
           />
+          {fieldErrors.email && (
+            <p id="shop-email-error" className="mt-1.5 text-xs text-danger">
+              {fieldErrors.email}
+            </p>
+          )}
         </div>
 
         <div>
           <label htmlFor="shop-password" className="label">
-            {isEdit ? 'Nova senha (opcional)' : 'Senha'}
+            {isEdit ? 'Nova senha (opcional)' : 'Senha'}{' '}
+            {!isEdit && <span className="font-normal text-danger" aria-hidden="true">*</span>}
           </label>
           <input
+            ref={passwordRef}
             id="shop-password"
             name="password"
             type="password"
             className="input"
             placeholder={isEdit ? 'Deixe em branco para manter a atual' : 'Mínimo de 8 caracteres'}
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            onChange={(event) => {
+              setPassword(event.target.value)
+              if (fieldErrors.password) {
+                setFieldErrors((current) => ({ ...current, password: undefined }))
+              }
+            }}
             minLength={8}
             maxLength={72}
             autoComplete="new-password"
             disabled={saving}
             required={!isEdit}
+            aria-invalid={Boolean(fieldErrors.password)}
+            aria-describedby={fieldErrors.password ? 'shop-password-error' : 'shop-password-hint'}
           />
-          <p className="mt-1.5 text-xs text-subtle">
-            {isEdit
-              ? 'Preencha apenas se quiser definir uma nova senha.'
-              : 'Mínimo de 8 caracteres.'}
-          </p>
+          {fieldErrors.password ? (
+            <p id="shop-password-error" className="mt-1.5 text-xs text-danger">
+              {fieldErrors.password}
+            </p>
+          ) : (
+            <p id="shop-password-hint" className="mt-1.5 text-xs text-subtle">
+              {isEdit
+                ? 'Preencha apenas se quiser definir uma nova senha.'
+                : 'Mínimo de 8 caracteres.'}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-col-reverse gap-2 border-t border-border pt-5 sm:flex-row sm:justify-end">

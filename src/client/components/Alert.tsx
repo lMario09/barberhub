@@ -28,15 +28,16 @@ export function Alert({ variant = 'info', children, onDismiss, className = '' }:
   return (
     <div
       role={variant === 'error' ? 'alert' : 'status'}
-      className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-sm ${VARIANT_STYLES[variant]} ${className}`}
+      aria-live={variant === 'error' ? 'assertive' : 'polite'}
+      className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-sm leading-relaxed ${VARIANT_STYLES[variant]} ${className}`}
     >
-      <Icon size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
-      <div className="min-w-0 flex-1 leading-relaxed">{children}</div>
+      <Icon size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 flex-1">{children}</div>
       {onDismiss && (
         <button
           type="button"
           onClick={onDismiss}
-          className="-mr-1 -mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current"
+          className="-my-2.5 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors duration-150 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current"
           aria-label="Fechar aviso"
         >
           <X size={15} aria-hidden="true" />

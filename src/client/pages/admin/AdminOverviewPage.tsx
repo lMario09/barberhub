@@ -3,9 +3,9 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Alert } from '../../components/Alert'
 import { EmptyState } from '../../components/EmptyState'
-import { SectionLoader } from '../../components/Loading'
 import { api, getErrorMessage } from '../../lib/api'
 import { pluralize } from '../../lib/format'
+import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import type { AdminOverview } from '../../types'
 
 type OverviewState =
@@ -40,6 +40,8 @@ function StatCard({ label, value, hint, icon }: StatCardProps) {
 export function AdminOverviewPage() {
   const [state, setState] = useState<OverviewState>({ status: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
+
+  useDocumentTitle('Visão geral')
 
   useEffect(() => {
     let cancelled = false
@@ -78,7 +80,22 @@ export function AdminOverviewPage() {
       </div>
 
       <div className="mt-7">
-        {state.status === 'loading' && <SectionLoader label="Carregando visão geral..." />}
+        {state.status === 'loading' && (
+          <div
+            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+            role="status"
+            aria-label="Carregando visão geral"
+            aria-busy="true"
+          >
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="card animate-pulse p-5">
+                <div className="h-4 w-1/2 rounded bg-muted" />
+                <div className="mt-4 h-8 w-1/3 rounded bg-muted" />
+                <div className="mt-2 h-3 w-2/3 rounded bg-muted" />
+              </div>
+            ))}
+          </div>
+        )}
 
         {state.status === 'error' && (
           <div className="card space-y-4 p-5 sm:p-6">
@@ -133,7 +150,7 @@ export function AdminOverviewPage() {
                 />
               </div>
             ) : (
-              <div className="card mt-6 flex flex-col gap-2 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+              <div className="card mt-6 flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
                 <div>
                   <h2 className="text-sm font-semibold tracking-tight text-ink">Catálogo do sistema</h2>
                   <p className="mt-1 text-sm leading-relaxed text-subtle">
@@ -144,7 +161,7 @@ export function AdminOverviewPage() {
                 </div>
                 <Link
                   to="/admin/barbearias"
-                  className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-ink underline-offset-4 hover:underline"
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-medium text-ink underline-offset-4 hover:underline sm:min-h-0"
                 >
                   Ver barbearias
                   <ArrowRight size={14} aria-hidden="true" />

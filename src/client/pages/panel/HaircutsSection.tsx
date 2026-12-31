@@ -1,4 +1,4 @@
-import { CalendarDays, Pencil, Plus, RefreshCw, Scissors, Trash2 } from 'lucide-react'
+import { CalendarDays, Loader2, Pencil, Plus, RefreshCw, Scissors, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Alert } from '../../components/Alert'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
@@ -22,6 +22,7 @@ export function HaircutsSection() {
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [formModal, setFormModal] = useState<FormModalState | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<HaircutRecord | null>(null)
@@ -51,6 +52,9 @@ export function HaircutsSection() {
         setHaircuts(null)
         setLoadError(getErrorMessage(error))
       })
+      .finally(() => {
+        if (!cancelled) setRefreshing(false)
+      })
 
     return () => {
       cancelled = true
@@ -58,6 +62,7 @@ export function HaircutsSection() {
   }, [reloadKey])
 
   function refresh() {
+    if (haircuts !== null) setRefreshing(true)
     setReloadKey((key) => key + 1)
   }
 
@@ -101,14 +106,23 @@ export function HaircutsSection() {
             gerado automaticamente aqui.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary self-start sm:self-auto"
-          onClick={() => setFormModal({ mode: 'create' })}
-        >
-          <Plus size={16} aria-hidden="true" />
-          Registrar corte
-        </button>
+        <div className="flex items-center gap-3 self-start sm:self-auto">
+          {refreshing && (
+            <span role="status" className="inline-flex items-center gap-1.5 text-xs text-subtle">
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              Atualizando...
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setFormModal({ mode: 'create' })}
+            disabled={refreshing}
+          >
+            <Plus size={16} aria-hidden="true" />
+            Registrar corte
+          </button>
+        </div>
       </div>
 
       {notice && (
@@ -139,6 +153,7 @@ export function HaircutsSection() {
               type="button"
               className="btn btn-primary"
               onClick={() => setFormModal({ mode: 'create' })}
+              disabled={refreshing}
             >
               <Plus size={16} aria-hidden="true" />
               Registrar corte
@@ -148,7 +163,7 @@ export function HaircutsSection() {
       )}
 
       {haircuts !== null && haircuts.length > 0 && (
-        <div className="card overflow-hidden">
+        <div className="card overflow-hidden" aria-busy={refreshing}>
           <ul className="divide-y divide-border">
             {haircuts.map((haircut) => {
               const linkedAppointment = haircut.appointmentId
@@ -197,6 +212,7 @@ export function HaircutsSection() {
                       onClick={() => setFormModal({ mode: 'edit', haircut })}
                       aria-label={`Editar corte de ${formatDateBR(haircut.date)}`}
                       title="Editar"
+                      disabled={refreshing}
                     >
                       <Pencil size={16} aria-hidden="true" />
                     </button>
@@ -209,6 +225,7 @@ export function HaircutsSection() {
                       }}
                       aria-label={`Excluir corte de ${formatDateBR(haircut.date)}`}
                       title="Excluir"
+                      disabled={refreshing}
                     >
                       <Trash2 size={16} aria-hidden="true" />
                     </button>

@@ -20,6 +20,7 @@ import {
 } from '../lib/datetime'
 import { formatPrice } from '../lib/format'
 import { WEEK_DAYS, findSchedule } from '../lib/schedule'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 import type {
   AvailabilityResponse,
   CatalogItem,
@@ -33,6 +34,16 @@ type DetailState =
   | { status: 'ready'; barbershop: PublicBarbershopDetail }
 
 type Notice = { variant: 'success' | 'error'; message: string } | null
+
+interface BookingFieldErrors {
+  serviceId?: string
+  date?: string
+  time?: string
+  clientName?: string
+  clientPhone?: string
+}
+
+const PHONE_CHARS_REGEX = /^[0-9+\-().\s]+$/
 
 function ServicesSection({ items }: { items: CatalogItem[] }) {
   return (
@@ -49,8 +60,8 @@ function ServicesSection({ items }: { items: CatalogItem[] }) {
       </div>
 
       {items.length === 0 ? (
-        <p className="px-5 py-8 text-center text-sm text-subtle sm:px-6">
-          Nenhum serviço cadastrado ainda.
+        <p className="px-5 py-8 text-center text-sm leading-relaxed text-subtle sm:px-6">
+          Nenhum serviço cadastrado ainda. Entre em contato com a barbearia para mais informações.
         </p>
       ) : (
         <ul className="divide-y divide-border px-5 sm:px-6">
@@ -78,8 +89,8 @@ function ProductsSection({ items }: { items: CatalogItem[] }) {
         </div>
 
         {items.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-subtle sm:px-6">
-            Nenhum produto cadastrado ainda.
+          <p className="px-5 py-8 text-center text-sm leading-relaxed text-subtle sm:px-6">
+            Nenhum produto cadastrado ainda. Volte em breve para conferir as novidades.
           </p>
         ) : (
           <ul className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
@@ -167,6 +178,7 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
   const [clientPhone, setClientPhone] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [notice, setNotice] = useState<Notice>(null)
+  const [fieldErrors, setFieldErrors] = useState<BookingFieldErrors>({})
 
   const today = todayInBusinessTimezone()
 
@@ -197,6 +209,15 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
     }
   }, [slug, date, availabilityReloadKey])
 
+  function clearFieldError(field: keyof BookingFieldErrors) {
+    setFieldErrors((current) => {
+      if (!current[field]) return current
+      const next = { ...current }
+      delete next[field]
+      return next
+    })
+  }
+
   function reloadAvailability() {
     setAvailabilityLoading(true)
     setAvailabilityError(null)
@@ -209,29 +230,58 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
     setAvailability(null)
     setAvailabilityError(null)
     setAvailabilityLoading(Boolean(nextDate))
+    setFieldErrors((current) => {
+      if (!current.date && !current.time) return current
+      const next = { ...current }
+      delete next.date
+      delete next.time
+      return next
+    })
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     const trimmedName = clientName.trim()
-    if (!serviceId) {
-      setNotice({ variant: 'error', message: 'Selecione um serviço.' })
-      return
-    }
-    if (!date) {
-      setNotice({ variant: 'error', message: 'Escolha uma data.' })
-      return
-    }
-    if (!selectedTime) {
-      setNotice({ variant: 'error', message: 'Escolha um horário disponível.' })
-      return
-    }
+    const trimmedPhone = clientPhone.trim()
+    const errors: BookingFieldErrors = {}
+
+    if (!serviceId) errors.serviceId = 'Selecione um serviço.'
+    if (!date) errors.date = 'Escolha uma data.'
+    if (!selectedTime) errors.time = 'Escolha um horário disponível.'
     if (trimmedName.length < 2) {
-      setNotice({ variant: 'error', message: 'Informe seu nome (pelo menos 2 caracteres).' })
+      errors.clientName = 'Informe seu nome (pelo menos 2 caracteres).'
+    }
+    if (trimmedPhone) {
+      if (!PHONE_CHARS_REGEX.test(trimmedPhone)) {
+        errors.clientPhone =
+          'Informe um telefone válido (apenas números, +, parênteses, espaço e hífen).'
+      } else {
+        const digits = trimmedPhone.replace(/\D/g, '')
+        if (digits.length < 8 || digits.length > 15) {
+          errors.clientPhone = 'Informe um telefone com DDD (8 a 15 dígitos).'
+        }
+      }
+    }
+
+    if (
+      errors.serviceId ||
+      errors.date ||
+      errors.time ||
+      errors.clientName ||
+      errors.clientPhone
+    ) {
+      setFieldErrors(errors)
+      setNotice(null)
+      if (errors.serviceId) document.getElementById('booking-service')?.focus()
+      else if (errors.date) document.getElementById('booking-date')?.focus()
+      else if (errors.time) document.getElementById('booking-time')?.focus()
+      else if (errors.clientName) document.getElementById('booking-name')?.focus()
+      else document.getElementById('booking-phone')?.focus()
       return
     }
 
+    setFieldErrors({})
     setSubmitting(true)
     setNotice(null)
 
@@ -246,7 +296,7 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
             date,
             time: selectedTime,
             clientName: trimmedName,
-            clientPhone: clientPhone.trim() || null,
+            clientPhone: trimmedPhone || null,
           },
         },
       )
@@ -263,6 +313,7 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
       setSelectedTime(null)
       setClientName('')
       setClientPhone('')
+      setFieldErrors({})
       reloadAvailability()
     } catch (error: unknown) {
       setNotice({ variant: 'error', message: getErrorMessage(error) })
@@ -285,30 +336,30 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
       </div>
 
       {services.length === 0 ? (
-        <p className="px-5 py-8 text-center text-sm text-subtle sm:px-6">
-          Nenhum serviço disponível para agendamento no momento.
+        <p className="px-5 py-8 text-center text-sm leading-relaxed text-subtle sm:px-6">
+          Agendamento indisponível no momento: nenhum serviço cadastrado. Entre em contato com a
+          barbearia para mais informações.
         </p>
       ) : (
         <form onSubmit={handleSubmit} noValidate className="space-y-5 p-5 sm:p-6">
-          {notice && (
-            <Alert variant={notice.variant} onDismiss={() => setNotice(null)}>
-              {notice.message}
-            </Alert>
-          )}
-
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="booking-service" className="label">
-                Serviço
+                Serviço <span className="font-normal text-danger" aria-hidden="true">*</span>
               </label>
               <select
                 id="booking-service"
                 name="serviceId"
                 className="input"
                 value={serviceId}
-                onChange={(event) => setServiceId(event.target.value)}
+                onChange={(event) => {
+                  setServiceId(event.target.value)
+                  clearFieldError('serviceId')
+                }}
                 disabled={submitting}
                 required
+                aria-invalid={Boolean(fieldErrors.serviceId)}
+                aria-describedby={fieldErrors.serviceId ? 'booking-service-error' : undefined}
               >
                 <option value="">Selecione um serviço</option>
                 {services.map((service) => (
@@ -317,11 +368,16 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
                   </option>
                 ))}
               </select>
+              {fieldErrors.serviceId && (
+                <p id="booking-service-error" className="mt-1.5 text-xs text-danger">
+                  {fieldErrors.serviceId}
+                </p>
+              )}
             </div>
 
             <div>
               <label htmlFor="booking-date" className="label">
-                Data
+                Data <span className="font-normal text-danger" aria-hidden="true">*</span>
               </label>
               <input
                 id="booking-date"
@@ -333,15 +389,39 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
                 onChange={(event) => handleDateChange(event.target.value)}
                 disabled={submitting}
                 required
+                aria-invalid={Boolean(fieldErrors.date)}
+                aria-describedby={fieldErrors.date ? 'booking-date-error' : undefined}
               />
+              {fieldErrors.date && (
+                <p id="booking-date-error" className="mt-1.5 text-xs text-danger">
+                  {fieldErrors.date}
+                </p>
+              )}
             </div>
           </div>
 
-          <fieldset disabled={submitting}>
-            <legend className="label">Horário</legend>
+          <fieldset
+            id="booking-time"
+            tabIndex={-1}
+            disabled={submitting}
+            className="outline-none"
+            aria-describedby={fieldErrors.time ? 'booking-time-error' : undefined}
+          >
+            <legend className="label">
+              Horário <span className="font-normal text-danger" aria-hidden="true">*</span>
+            </legend>
+
+            {!date && !availabilityLoading && (
+              <p className="rounded-lg border border-border bg-muted/50 px-4 py-4 text-sm text-subtle">
+                Escolha uma data para ver os horários disponíveis.
+              </p>
+            )}
 
             {availabilityLoading && (
-              <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-4 py-4 text-sm text-subtle">
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-4 py-4 text-sm text-subtle"
+              >
                 <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                 Carregando horários...
               </div>
@@ -376,11 +456,19 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
                           <button
                             key={slot.time}
                             type="button"
-                            onClick={() => setSelectedTime(slot.time)}
+                            onClick={() => {
+                              setSelectedTime(slot.time)
+                              clearFieldError('time')
+                            }}
                             disabled={!slot.available || submitting}
                             aria-pressed={isSelected}
+                            aria-label={
+                              slot.available
+                                ? `Horário ${slot.time} disponível`
+                                : `Horário ${slot.time} indisponível`
+                            }
                             title={slot.available ? `Escolher ${slot.time}` : 'Horário indisponível'}
-                            className={`rounded-lg border px-2 py-2 font-mono text-sm tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed ${
+                            className={`min-h-11 rounded-lg border px-2 py-2.5 font-mono text-sm tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed ${
                               isSelected
                                 ? 'border-ink bg-ink text-white'
                                 : slot.available
@@ -401,11 +489,16 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
               </>
             )}
           </fieldset>
+          {fieldErrors.time && (
+            <p id="booking-time-error" className="-mt-3 text-xs text-danger">
+              {fieldErrors.time}
+            </p>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="booking-name" className="label">
-                Seu nome
+                Seu nome <span className="font-normal text-danger" aria-hidden="true">*</span>
               </label>
               <input
                 id="booking-name"
@@ -416,10 +509,20 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
                 placeholder="Nome completo"
                 maxLength={100}
                 value={clientName}
-                onChange={(event) => setClientName(event.target.value)}
+                onChange={(event) => {
+                  setClientName(event.target.value)
+                  clearFieldError('clientName')
+                }}
                 disabled={submitting}
                 required
+                aria-invalid={Boolean(fieldErrors.clientName)}
+                aria-describedby={fieldErrors.clientName ? 'booking-name-error' : undefined}
               />
+              {fieldErrors.clientName && (
+                <p id="booking-name-error" className="mt-1.5 text-xs text-danger">
+                  {fieldErrors.clientName}
+                </p>
+              )}
             </div>
 
             <div>
@@ -436,11 +539,27 @@ function BookingSection({ slug, services }: { slug: string; services: CatalogIte
                 placeholder="(11) 99999-9999"
                 maxLength={30}
                 value={clientPhone}
-                onChange={(event) => setClientPhone(event.target.value)}
+                onChange={(event) => {
+                  setClientPhone(event.target.value)
+                  clearFieldError('clientPhone')
+                }}
                 disabled={submitting}
+                aria-invalid={Boolean(fieldErrors.clientPhone)}
+                aria-describedby={fieldErrors.clientPhone ? 'booking-phone-error' : undefined}
               />
+              {fieldErrors.clientPhone && (
+                <p id="booking-phone-error" className="mt-1.5 text-xs text-danger">
+                  {fieldErrors.clientPhone}
+                </p>
+              )}
             </div>
           </div>
+
+          {notice && (
+            <Alert variant={notice.variant} onDismiss={() => setNotice(null)}>
+              {notice.message}
+            </Alert>
+          )}
 
           <div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs leading-relaxed text-subtle">
@@ -540,6 +659,10 @@ export function BarbershopPublicPage() {
     ? `/api/public/b/${encodeURIComponent(slugParam)}`
     : `/api/public/barbershops/${encodeURIComponent(identifier)}`
 
+  const barbershop = state.status === 'ready' ? state.barbershop : null
+
+  useDocumentTitle(barbershop ? barbershop.name : 'Barbearia')
+
   useEffect(() => {
     if (!identifier) {
       Promise.resolve().then(() =>
@@ -568,14 +691,13 @@ export function BarbershopPublicPage() {
     setReloadKey((key) => key + 1)
   }
 
-  const barbershop = state.status === 'ready' ? state.barbershop : null
   const hasContacts = Boolean(barbershop?.phoneWhatsapp || barbershop?.instagram)
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
       <Link
         to="/"
-        className="inline-flex items-center gap-1.5 rounded-md text-sm text-subtle transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm text-subtle transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink sm:min-h-0"
       >
         ← Todas as barbearias
       </Link>
@@ -626,20 +748,35 @@ export function BarbershopPublicPage() {
             aria-label="Seções da barbearia"
             className="mt-5 flex gap-5 overflow-x-auto border-b border-border pb-3 text-sm"
           >
-            <a href="#servicos" className="shrink-0 text-subtle transition-colors hover:text-ink">
+            <a
+              href="#servicos"
+              className="inline-flex min-h-11 shrink-0 items-center text-subtle transition-colors hover:text-ink sm:min-h-0"
+            >
               Serviços
             </a>
-            <a href="#produtos" className="shrink-0 text-subtle transition-colors hover:text-ink">
+            <a
+              href="#produtos"
+              className="inline-flex min-h-11 shrink-0 items-center text-subtle transition-colors hover:text-ink sm:min-h-0"
+            >
               Produtos
             </a>
-            <a href="#horarios" className="shrink-0 text-subtle transition-colors hover:text-ink">
+            <a
+              href="#horarios"
+              className="inline-flex min-h-11 shrink-0 items-center text-subtle transition-colors hover:text-ink sm:min-h-0"
+            >
               Horários
             </a>
-            <a href="#agendar" className="shrink-0 font-medium text-ink">
+            <a
+              href="#agendar"
+              className="inline-flex min-h-11 shrink-0 items-center font-medium text-ink sm:min-h-0"
+            >
               Agendar
             </a>
             {hasContacts && (
-              <a href="#contatos" className="shrink-0 text-subtle transition-colors hover:text-ink">
+              <a
+                href="#contatos"
+                className="inline-flex min-h-11 shrink-0 items-center text-subtle transition-colors hover:text-ink sm:min-h-0"
+              >
                 Contatos
               </a>
             )}

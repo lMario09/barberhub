@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Alert } from '../../components/Alert'
 import { Modal } from '../../components/Modal'
 import { api, getErrorMessage } from '../../lib/api'
@@ -24,6 +24,14 @@ interface HaircutPayload {
   appointmentId: string | null
 }
 
+interface FieldErrors {
+  price?: string
+  performedAt?: string
+  notes?: string
+}
+
+const PERFORMED_AT_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/
+
 export function HaircutFormModal({
   mode,
   haircut,
@@ -33,15 +41,20 @@ export function HaircutFormModal({
   onSaved,
 }: HaircutFormModalProps) {
   const isEdit = mode === 'edit'
+  const priceRef = useRef<HTMLInputElement>(null)
+  const performedAtRef = useRef<HTMLInputElement>(null)
+  const notesRef = useRef<HTMLTextAreaElement>(null)
 
   const [serviceId, setServiceId] = useState(haircut?.serviceId ?? '')
   const [price, setPrice] = useState(haircut ? formatPriceInput(haircut.priceCents) : '')
+  const [priceTouched, setPriceTouched] = useState(Boolean(haircut))
   const [performedAt, setPerformedAt] = useState(
     haircut ? `${haircut.date}T${haircut.time}` : nowInBusinessTimezoneInput(),
   )
   const [notes, setNotes] = useState(haircut?.notes ?? '')
   const [appointmentId, setAppointmentId] = useState(haircut?.appointmentId ?? '')
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [saving, setSaving] = useState(false)
 
   const appointmentOptions = appointments.filter(
@@ -52,7 +65,7 @@ export function HaircutFormModal({
   function handleServiceChange(nextServiceId: string) {
     setServiceId(nextServiceId)
     const service = services.find((item) => item.id === nextServiceId)
-    if (service) setPrice(formatPriceInput(service.priceCents))
+    if (service && !priceTouched) setPrice(formatPriceInput(service.priceCents))
   }
 
   function handleAppointmentChange(nextAppointmentId: string) {
@@ -65,29 +78,41 @@ export function HaircutFormModal({
     if (appointment.serviceId && services.some((item) => item.id === appointment.serviceId)) {
       setServiceId(appointment.serviceId)
     }
-    if (appointment.service && !price.trim()) {
+    if (appointment.service && !priceTouched) {
       setPrice(formatPriceInput(appointment.service.priceCents))
     }
     setPerformedAt(`${appointment.date}T${appointment.time}`)
+  }
+
+  function handlePriceBlur() {
+    const cents = parsePriceToCents(price)
+    if (cents !== null) setPrice(formatPriceInput(cents))
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     const priceCents = parsePriceToCents(price)
-    if (priceCents === null) {
-      setError('Informe um valor válido, por exemplo 35,00.')
-      return
-    }
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(performedAt)) {
-      setError('Informe a data e hora do corte.')
-      return
-    }
-    if (notes.trim().length > 500) {
-      setError('A observação deve ter no máximo 500 caracteres.')
+    const performedAtError = !PERFORMED_AT_REGEX.test(performedAt)
+      ? 'Informe a data e hora do corte.'
+      : undefined
+    const notesError =
+      notes.trim().length > 500 ? 'A observação deve ter no máximo 500 caracteres.' : undefined
+
+    if (priceCents === null || performedAtError || notesError) {
+      setFieldErrors({
+        price: priceCents === null ? 'Informe um valor válido, por exemplo 35,00.' : undefined,
+        performedAt: performedAtError,
+        notes: notesError,
+      })
+      setError(null)
+      if (priceCents === null) priceRef.current?.focus()
+      else if (performedAtError) performedAtRef.current?.focus()
+      else notesRef.current?.focus()
       return
     }
 
+    setFieldErrors({})
     const payload: HaircutPayload = {
       serviceId: serviceId || null,
       priceCents,
@@ -157,7 +182,7 @@ export function HaircutFormModal({
 
         <div>
           <label htmlFor="haircut-price" className="label">
-            Valor
+            Valor <span className="font-normal text-danger" aria-hidden="true">*</span>
           </label>
           <div className="relative">
             <span
@@ -167,6 +192,7 @@ export function HaircutFormModal({
               R$
             </span>
             <input
+              ref={priceRef}
               id="haircut-price"
               name="price"
               type="text"
@@ -175,30 +201,58 @@ export function HaircutFormModal({
               className="input pl-10 font-mono tabular-nums"
               placeholder="0,00"
               value={price}
-              onChange={(event) => setPrice(event.target.value)}
+              onChange={(event) => {
+                setPrice(event.target.value)
+                setPriceTouched(true)
+                if (fieldErrors.price) {
+                  setFieldErrors((current) => ({ ...current, price: undefined }))
+                }
+              }}
+              onBlur={handlePriceBlur}
               disabled={saving}
               required
+              aria-invalid={Boolean(fieldErrors.price)}
+              aria-describedby={fieldErrors.price ? 'haircut-price-error' : 'haircut-price-hint'}
             />
           </div>
-          <p className="mt-1.5 text-xs text-subtle">
-            Use vírgula para centavos, por exemplo 35,00.
-          </p>
+          {fieldErrors.price ? (
+            <p id="haircut-price-error" className="mt-1.5 text-xs text-danger">
+              {fieldErrors.price}
+            </p>
+          ) : (
+            <p id="haircut-price-hint" className="mt-1.5 text-xs text-subtle">
+              Use vírgula para centavos, por exemplo 35,00.
+            </p>
+          )}
         </div>
 
         <div>
           <label htmlFor="haircut-performed-at" className="label">
-            Data e hora
+            Data e hora <span className="font-normal text-danger" aria-hidden="true">*</span>
           </label>
           <input
+            ref={performedAtRef}
             id="haircut-performed-at"
             name="performedAt"
             type="datetime-local"
             className="input font-mono tabular-nums"
             value={performedAt}
-            onChange={(event) => setPerformedAt(event.target.value)}
+            onChange={(event) => {
+              setPerformedAt(event.target.value)
+              if (fieldErrors.performedAt) {
+                setFieldErrors((current) => ({ ...current, performedAt: undefined }))
+              }
+            }}
             disabled={saving}
             required
+            aria-invalid={Boolean(fieldErrors.performedAt)}
+            aria-describedby={fieldErrors.performedAt ? 'haircut-performed-at-error' : undefined}
           />
+          {fieldErrors.performedAt && (
+            <p id="haircut-performed-at-error" className="mt-1.5 text-xs text-danger">
+              {fieldErrors.performedAt}
+            </p>
+          )}
         </div>
 
         <div>
@@ -227,6 +281,7 @@ export function HaircutFormModal({
             Observação <span className="font-normal text-subtle">(opcional)</span>
           </label>
           <textarea
+            ref={notesRef}
             id="haircut-notes"
             name="notes"
             rows={3}
@@ -234,9 +289,21 @@ export function HaircutFormModal({
             placeholder="Detalhes do atendimento, se necessário."
             maxLength={500}
             value={notes}
-            onChange={(event) => setNotes(event.target.value)}
+            onChange={(event) => {
+              setNotes(event.target.value)
+              if (fieldErrors.notes) {
+                setFieldErrors((current) => ({ ...current, notes: undefined }))
+              }
+            }}
             disabled={saving}
+            aria-invalid={Boolean(fieldErrors.notes)}
+            aria-describedby={fieldErrors.notes ? 'haircut-notes-error' : undefined}
           />
+          {fieldErrors.notes && (
+            <p id="haircut-notes-error" className="mt-1.5 text-xs text-danger">
+              {fieldErrors.notes}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-col-reverse gap-2 border-t border-border pt-5 sm:flex-row sm:justify-end">

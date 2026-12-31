@@ -6,6 +6,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { SectionLoader } from '../../components/Loading'
 import { api, getErrorMessage } from '../../lib/api'
 import { formatDate, pluralize } from '../../lib/format'
+import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import type { AdminBarbershop } from '../../types'
 import { BarbershopFormModal } from './BarbershopFormModal'
 
@@ -41,12 +42,15 @@ function StatusBadge({ active }: { active: boolean }) {
 export function AdminBarbershopsPage() {
   const [state, setState] = useState<ListState>({ status: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [formModal, setFormModal] = useState<FormModalState | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<AdminBarbershop | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
+
+  useDocumentTitle('Barbearias')
 
   useEffect(() => {
     let cancelled = false
@@ -58,6 +62,9 @@ export function AdminBarbershopsPage() {
       .catch((error: unknown) => {
         if (!cancelled) setState({ status: 'error', message: getErrorMessage(error) })
       })
+      .finally(() => {
+        if (!cancelled) setRefreshing(false)
+      })
 
     return () => {
       cancelled = true
@@ -65,10 +72,12 @@ export function AdminBarbershopsPage() {
   }, [reloadKey])
 
   function refresh() {
+    if (state.status === 'ready') setRefreshing(true)
     setReloadKey((key) => key + 1)
   }
 
   function retry() {
+    setRefreshing(false)
     setState({ status: 'loading' })
     refresh()
   }
@@ -142,6 +151,7 @@ export function AdminBarbershopsPage() {
           onClick={() => setFormModal({ mode: 'edit', barbershop })}
           aria-label={`Editar ${barbershop.name}`}
           title="Editar"
+          disabled={refreshing || togglingId !== null}
         >
           <Pencil size={16} aria-hidden="true" />
         </button>
@@ -149,7 +159,7 @@ export function AdminBarbershopsPage() {
           type="button"
           className="icon-btn"
           onClick={() => void handleToggle(barbershop)}
-          disabled={isToggling}
+          disabled={refreshing || togglingId !== null}
           aria-label={toggleLabel}
           title={barbershop.active ? 'Desativar' : 'Ativar'}
         >
@@ -167,6 +177,7 @@ export function AdminBarbershopsPage() {
           onClick={() => openDeleteDialog(barbershop)}
           aria-label={`Excluir ${barbershop.name}`}
           title="Excluir"
+          disabled={refreshing || togglingId !== null}
         >
           <Trash2 size={16} aria-hidden="true" />
         </button>
@@ -183,14 +194,23 @@ export function AdminBarbershopsPage() {
             Cadastre, edite, ative, desative ou exclua barbearias e suas credenciais de acesso.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary self-start sm:self-auto"
-          onClick={() => setFormModal({ mode: 'create' })}
-        >
-          <Plus size={16} aria-hidden="true" />
-          Nova barbearia
-        </button>
+        <div className="flex items-center gap-3 self-start sm:self-auto">
+          {refreshing && (
+            <span role="status" className="inline-flex items-center gap-1.5 text-xs text-subtle">
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              Atualizando...
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setFormModal({ mode: 'create' })}
+            disabled={refreshing}
+          >
+            <Plus size={16} aria-hidden="true" />
+            Nova barbearia
+          </button>
+        </div>
       </div>
 
       {notice && (
@@ -221,6 +241,7 @@ export function AdminBarbershopsPage() {
               type="button"
               className="btn btn-primary"
               onClick={() => setFormModal({ mode: 'create' })}
+              disabled={refreshing}
             >
               <Plus size={16} aria-hidden="true" />
               Cadastrar barbearia
@@ -232,7 +253,7 @@ export function AdminBarbershopsPage() {
       {state.status === 'ready' && state.barbershops.length > 0 && (
         <>
           {/* Tabela em telas grandes */}
-          <div className="card hidden overflow-hidden lg:block">
+          <div className="card hidden overflow-hidden lg:block" aria-busy={refreshing}>
             <table className="w-full text-left text-sm">
               <thead className="border-b border-border bg-muted/60 text-xs tracking-wider text-subtle uppercase">
                 <tr>
@@ -285,7 +306,7 @@ export function AdminBarbershopsPage() {
           </div>
 
           {/* Cartões no mobile e em tablets */}
-          <ul className="grid gap-3 md:grid-cols-2 lg:hidden">
+          <ul className="grid gap-3 md:grid-cols-2 lg:hidden" aria-busy={refreshing}>
             {state.barbershops.map((barbershop) => (
               <li key={barbershop.id} className="card p-4">
                 <div className="flex items-start justify-between gap-3">

@@ -10,11 +10,13 @@ import {
   RefreshCw,
   Upload,
 } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Alert } from '../../components/Alert'
 import { SectionLoader } from '../../components/Loading'
 import { useAuth } from '../../context/auth-context'
 import { api, getErrorMessage } from '../../lib/api'
+import { normalizeInstagramHandle } from '../../lib/contact'
+import { slugify } from '../../lib/format'
 import {
   IMAGE_ACCEPT_ATTRIBUTE,
   uploadImage,
@@ -22,10 +24,19 @@ import {
 } from '../../lib/upload'
 import type { BarbershopProfile } from '../../types'
 
-type Notice = { variant: 'success' | 'error'; message: string }
+interface ProfileFieldErrors {
+  slug?: string
+  phone?: string
+  instagram?: string
+}
+
+const PHONE_CHARS_REGEX = /^[0-9+\-().\s]+$/
 
 export function LinkContactsSection() {
   const { refreshUser } = useAuth()
+  const slugRef = useRef<HTMLInputElement>(null)
+  const phoneRef = useRef<HTMLInputElement>(null)
+  const instagramRef = useRef<HTMLInputElement>(null)
 
   const [profile, setProfile] = useState<BarbershopProfile | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -35,8 +46,11 @@ export function LinkContactsSection() {
   const [phone, setPhone] = useState('')
   const [instagram, setInstagram] = useState('')
 
-  const [notice, setNotice] = useState<Notice | null>(null)
+  const [copyError, setCopyError] = useState<string | null>(null)
+  const [logoNotice, setLogoNotice] = useState<string | null>(null)
+  const [profileNotice, setProfileNotice] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<ProfileFieldErrors>({})
   const [savingProfile, setSavingProfile] = useState(false)
 
   const [logoFile, setLogoFile] = useState<File | null>(null)
@@ -110,6 +124,7 @@ export function LinkContactsSection() {
 
   async function handleCopyLink() {
     if (!profile) return
+    setCopyError(null)
     const publicUrl = `${window.location.origin}/b/${encodeURIComponent(profile.slug)}`
 
     try {
@@ -128,10 +143,9 @@ export function LinkContactsSection() {
       }
       setCopied(true)
     } catch {
-      setNotice({
-        variant: 'error',
-        message: 'Não foi possível copiar o link automaticamente. Selecione e copie o endereço acima.',
-      })
+      setCopyError(
+        'Não foi possível copiar o link automaticamente. Selecione e copie o endereço acima.',
+      )
     }
   }
 
@@ -148,14 +162,14 @@ export function LinkContactsSection() {
 
     setLogoUploading(true)
     setLogoError(null)
-    setNotice(null)
+    setLogoNotice(null)
 
     try {
       const data = await uploadImage('/api/barbershop/uploads/logo', logoFile)
       if (data.profile) applyProfile(data.profile)
       setLogoFile(null)
       await syncHeaderUser()
-      setNotice({ variant: 'success', message: 'Logo atualizada com sucesso.' })
+      setLogoNotice('Logo atualizada com sucesso.')
     } catch (error) {
       setLogoError(getErrorMessage(error))
     } finally {
@@ -166,7 +180,7 @@ export function LinkContactsSection() {
   async function handleRemoveLogo() {
     setLogoUploading(true)
     setLogoError(null)
-    setNotice(null)
+    setLogoNotice(null)
 
     try {
       const data = await api<{ profile: BarbershopProfile }>('/api/barbershop/profile', {
@@ -176,7 +190,7 @@ export function LinkContactsSection() {
       applyProfile(data.profile)
       setLogoFile(null)
       await syncHeaderUser()
-      setNotice({ variant: 'success', message: 'Logo removida com sucesso.' })
+      setLogoNotice('Logo removida com sucesso.')
     } catch (error) {
       setLogoError(getErrorMessage(error))
     } finally {
@@ -187,27 +201,56 @@ export function LinkContactsSection() {
   async function handleSaveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (!slug.trim()) {
-      setFormError('Informe o endereço do link (slug).')
+    const normalizedSlug = slugify(slug)
+    const trimmedPhone = phone.trim()
+    const trimmedInstagram = instagram.trim()
+    const nextErrors: ProfileFieldErrors = {}
+
+    if (!normalizedSlug) {
+      nextErrors.slug = 'Informe um endereço válido usando letras, números e hífens.'
+    }
+    if (trimmedPhone) {
+      if (!PHONE_CHARS_REGEX.test(trimmedPhone)) {
+        nextErrors.phone =
+          'Informe um telefone válido (apenas números, +, parênteses, espaço e hífen).'
+      } else {
+        const digits = trimmedPhone.replace(/\D/g, '')
+        if (digits.length < 8 || digits.length > 15) {
+          nextErrors.phone = 'Informe um telefone com DDD (8 a 15 dígitos).'
+        }
+      }
+    }
+    if (trimmedInstagram && !normalizeInstagramHandle(trimmedInstagram)) {
+      nextErrors.instagram = 'Informe um @ válido ou o link completo do perfil.'
+    }
+
+    if (nextErrors.slug || nextErrors.phone || nextErrors.instagram) {
+      setFieldErrors(nextErrors)
+      setFormError(null)
+      setProfileNotice(null)
+      if (nextErrors.slug) slugRef.current?.focus()
+      else if (nextErrors.phone) phoneRef.current?.focus()
+      else instagramRef.current?.focus()
       return
     }
 
+    setFieldErrors({})
     setSavingProfile(true)
     setFormError(null)
-    setNotice(null)
+    setProfileNotice(null)
 
     try {
       const data = await api<{ profile: BarbershopProfile }>('/api/barbershop/profile', {
         method: 'PATCH',
         body: {
-          slug: slug.trim(),
-          phone_whatsapp: phone.trim() || null,
-          instagram: instagram.trim() || null,
+          slug: normalizedSlug,
+          phone_whatsapp: trimmedPhone || null,
+          instagram: trimmedInstagram || null,
         },
       })
       applyProfile(data.profile)
       await syncHeaderUser()
-      setNotice({ variant: 'success', message: 'Link e contatos atualizados com sucesso.' })
+      setProfileNotice('Link e contatos atualizados com sucesso.')
     } catch (error) {
       setFormError(getErrorMessage(error))
     } finally {
@@ -229,12 +272,6 @@ export function LinkContactsSection() {
           página pública.
         </p>
       </div>
-
-      {notice && (
-        <Alert variant={notice.variant} onDismiss={() => setNotice(null)}>
-          {notice.message}
-        </Alert>
-      )}
 
       {profile === null && loadError === null && <SectionLoader label="Carregando perfil..." />}
 
@@ -284,6 +321,11 @@ export function LinkContactsSection() {
                   Abrir página pública
                 </a>
               </div>
+              {copyError && (
+                <Alert variant="error" onDismiss={() => setCopyError(null)}>
+                  {copyError}
+                </Alert>
+              )}
               <p className="text-xs text-subtle" aria-live="polite">
                 {copied ? 'O link foi copiado para a área de transferência.' : ' '}
               </p>
@@ -299,6 +341,11 @@ export function LinkContactsSection() {
             </div>
 
             <div className="space-y-5 p-5 sm:p-6">
+              {logoNotice && (
+                <Alert variant="success" onDismiss={() => setLogoNotice(null)}>
+                  {logoNotice}
+                </Alert>
+              )}
               {logoError && (
                 <Alert variant="error" onDismiss={() => setLogoError(null)}>
                   {logoError}
@@ -341,13 +388,16 @@ export function LinkContactsSection() {
                           return
                         }
                         setLogoError(null)
+                        setLogoNotice(null)
                         setLogoFile(file)
                       }}
                       disabled={logoUploading}
-                      className="block w-full text-sm text-subtle file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-ink file:px-3.5 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="block w-full text-sm text-subtle file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border-0 file:bg-ink file:px-3.5 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
                     />
                     <p className="mt-1.5 text-xs text-subtle">
-                      {logoFile ? logoFile.name : 'PNG, JPG ou WEBP, até 5 MB.'}
+                      {logoFile
+                        ? `${logoFile.name} — prévia local; clique em “Enviar logo” para publicar.`
+                        : 'PNG, JPG ou WEBP, até 5 MB.'}
                     </p>
                   </div>
 
@@ -403,21 +453,16 @@ export function LinkContactsSection() {
             </div>
 
             <form onSubmit={handleSaveProfile} noValidate className="space-y-5 p-5 sm:p-6">
-              {formError && (
-                <Alert variant="error" onDismiss={() => setFormError(null)}>
-                  {formError}
-                </Alert>
-              )}
-
               <div>
                 <label htmlFor="profile-slug" className="label">
-                  Endereço do link (slug)
+                  Endereço do link (slug) <span className="font-normal text-danger" aria-hidden="true">*</span>
                 </label>
                 <div className="flex items-center gap-2">
                   <span className="shrink-0 text-sm text-subtle" aria-hidden="true">
                     /b/
                   </span>
                   <input
+                    ref={slugRef}
                     id="profile-slug"
                     name="slug"
                     type="text"
@@ -426,14 +471,31 @@ export function LinkContactsSection() {
                     placeholder="minha-barbearia"
                     maxLength={100}
                     value={slug}
-                    onChange={(event) => setSlug(event.target.value)}
+                    onChange={(event) => {
+                      setSlug(event.target.value)
+                      if (fieldErrors.slug) {
+                        setFieldErrors((current) => ({ ...current, slug: undefined }))
+                      }
+                    }}
+                    onBlur={() => {
+                      const normalized = slugify(slug)
+                      if (normalized) setSlug(normalized)
+                    }}
                     disabled={savingProfile}
                     required
+                    aria-invalid={Boolean(fieldErrors.slug)}
+                    aria-describedby={fieldErrors.slug ? 'profile-slug-error' : 'profile-slug-hint'}
                   />
                 </div>
-                <p className="mt-1.5 text-xs text-subtle">
-                  Use letras, números e hífens. O endereço final fica no formato /b/seu-link.
-                </p>
+                {fieldErrors.slug ? (
+                  <p id="profile-slug-error" className="mt-1.5 text-xs text-danger">
+                    {fieldErrors.slug}
+                  </p>
+                ) : (
+                  <p id="profile-slug-hint" className="mt-1.5 text-xs text-subtle">
+                    Use letras, números e hífens. O endereço final fica no formato /b/seu-link.
+                  </p>
+                )}
               </div>
 
               <div className="grid gap-5 sm:grid-cols-2">
@@ -449,6 +511,7 @@ export function LinkContactsSection() {
                       <Phone size={15} />
                     </span>
                     <input
+                      ref={phoneRef}
                       id="profile-phone"
                       name="phone_whatsapp"
                       type="tel"
@@ -458,13 +521,26 @@ export function LinkContactsSection() {
                       placeholder="(11) 99999-9999"
                       maxLength={30}
                       value={phone}
-                      onChange={(event) => setPhone(event.target.value)}
+                      onChange={(event) => {
+                        setPhone(event.target.value)
+                        if (fieldErrors.phone) {
+                          setFieldErrors((current) => ({ ...current, phone: undefined }))
+                        }
+                      }}
                       disabled={savingProfile}
+                      aria-invalid={Boolean(fieldErrors.phone)}
+                      aria-describedby={fieldErrors.phone ? 'profile-phone-error' : 'profile-phone-hint'}
                     />
                   </div>
-                  <p className="mt-1.5 text-xs text-subtle">
-                    Exibido como link direto do WhatsApp.
-                  </p>
+                  {fieldErrors.phone ? (
+                    <p id="profile-phone-error" className="mt-1.5 text-xs text-danger">
+                      {fieldErrors.phone}
+                    </p>
+                  ) : (
+                    <p id="profile-phone-hint" className="mt-1.5 text-xs text-subtle">
+                      Exibido como link direto do WhatsApp.
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -479,6 +555,7 @@ export function LinkContactsSection() {
                       <AtSign size={15} />
                     </span>
                     <input
+                      ref={instagramRef}
                       id="profile-instagram"
                       name="instagram"
                       type="text"
@@ -487,15 +564,41 @@ export function LinkContactsSection() {
                       placeholder="@suabarbearia"
                       maxLength={200}
                       value={instagram}
-                      onChange={(event) => setInstagram(event.target.value)}
+                      onChange={(event) => {
+                        setInstagram(event.target.value)
+                        if (fieldErrors.instagram) {
+                          setFieldErrors((current) => ({ ...current, instagram: undefined }))
+                        }
+                      }}
                       disabled={savingProfile}
+                      aria-invalid={Boolean(fieldErrors.instagram)}
+                      aria-describedby={
+                        fieldErrors.instagram ? 'profile-instagram-error' : 'profile-instagram-hint'
+                      }
                     />
                   </div>
-                  <p className="mt-1.5 text-xs text-subtle">
-                    Informe o @ ou o link completo do perfil.
-                  </p>
+                  {fieldErrors.instagram ? (
+                    <p id="profile-instagram-error" className="mt-1.5 text-xs text-danger">
+                      {fieldErrors.instagram}
+                    </p>
+                  ) : (
+                    <p id="profile-instagram-hint" className="mt-1.5 text-xs text-subtle">
+                      Informe o @ ou o link completo do perfil.
+                    </p>
+                  )}
                 </div>
               </div>
+
+              {formError && (
+                <Alert variant="error" onDismiss={() => setFormError(null)}>
+                  {formError}
+                </Alert>
+              )}
+              {profileNotice && (
+                <Alert variant="success" onDismiss={() => setProfileNotice(null)}>
+                  {profileNotice}
+                </Alert>
+              )}
 
               <div className="flex justify-end border-t border-border pt-5">
                 <button type="submit" className="btn btn-primary" disabled={savingProfile}>

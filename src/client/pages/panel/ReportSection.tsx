@@ -1,4 +1,4 @@
-import { BarChart3, Download, RefreshCw } from 'lucide-react'
+import { BarChart3, Download, RefreshCw, Scissors } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Alert } from '../../components/Alert'
 import { SectionLoader } from '../../components/Loading'
@@ -127,22 +127,39 @@ export function ReportSection() {
             </div>
           </div>
 
-          <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-            <div>
-              <p className="text-sm font-medium text-ink">Exportar relatório</p>
-              <p className="mt-1 text-sm text-subtle">
-                Baixe um arquivo CSV simples com o total de cortes e o valor do mês.
+          {report.totalHaircuts === 0 && (
+            <div className="card flex flex-col items-center gap-2 px-5 py-8 text-center sm:px-6">
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-muted text-subtle">
+                <Scissors size={18} aria-hidden="true" />
+              </span>
+              <p className="mt-2 text-sm font-medium text-ink">
+                Nenhum corte registrado em {formatMonthLabel(report.month)}
+              </p>
+              <p className="max-w-md text-sm leading-relaxed text-subtle">
+                Registre cortes na aba Cortes ou conclua agendamentos para acompanhar os
+                resultados do mês.
               </p>
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary self-start sm:self-auto"
-              onClick={() => downloadMonthlyReportCsv(report)}
-            >
-              <Download size={15} aria-hidden="true" />
-              Exportar CSV
-            </button>
-          </div>
+          )}
+
+          {report.totalHaircuts > 0 && (
+            <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+              <div>
+                <p className="text-sm font-medium text-ink">Exportar relatório</p>
+                <p className="mt-1 text-sm text-subtle">
+                  Baixe um arquivo CSV simples com o total de cortes e o valor do mês.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary self-start sm:self-auto"
+                onClick={() => downloadMonthlyReportCsv(report)}
+              >
+                <Download size={15} aria-hidden="true" />
+                Exportar CSV
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

@@ -1,4 +1,4 @@
-import { Package, Pencil, Plus, RefreshCw, Scissors, Trash2 } from 'lucide-react'
+import { Loader2, Package, Pencil, Plus, RefreshCw, Scissors, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Alert } from '../../components/Alert'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
@@ -24,6 +24,7 @@ export function CatalogSection({ kind }: { kind: CatalogKind }) {
   const [items, setItems] = useState<CatalogItem[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [formModal, setFormModal] = useState<FormModalState | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<CatalogItem | null>(null)
@@ -48,6 +49,9 @@ export function CatalogSection({ kind }: { kind: CatalogKind }) {
         setItems(null)
         setLoadError(getErrorMessage(error))
       })
+      .finally(() => {
+        if (!cancelled) setRefreshing(false)
+      })
 
     return () => {
       cancelled = true
@@ -55,6 +59,7 @@ export function CatalogSection({ kind }: { kind: CatalogKind }) {
   }, [kind, reloadKey])
 
   function refresh() {
+    if (items !== null) setRefreshing(true)
     setReloadKey((key) => key + 1)
   }
 
@@ -95,14 +100,23 @@ export function CatalogSection({ kind }: { kind: CatalogKind }) {
           <h2 className="text-lg font-semibold tracking-tight text-ink">{copy.title}</h2>
           <p className="mt-1 max-w-xl text-sm leading-relaxed text-subtle">{copy.description}</p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary self-start sm:self-auto"
-          onClick={() => setFormModal({ mode: 'create' })}
-        >
-          <Plus size={16} aria-hidden="true" />
-          {copy.newButton}
-        </button>
+        <div className="flex items-center gap-3 self-start sm:self-auto">
+          {refreshing && (
+            <span role="status" className="inline-flex items-center gap-1.5 text-xs text-subtle">
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              Atualizando...
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setFormModal({ mode: 'create' })}
+            disabled={refreshing}
+          >
+            <Plus size={16} aria-hidden="true" />
+            {copy.newButton}
+          </button>
+        </div>
       </div>
 
       {notice && (
@@ -141,6 +155,7 @@ export function CatalogSection({ kind }: { kind: CatalogKind }) {
               type="button"
               className="btn btn-primary"
               onClick={() => setFormModal({ mode: 'create' })}
+              disabled={refreshing}
             >
               <Plus size={16} aria-hidden="true" />
               {copy.newButton}
@@ -150,7 +165,7 @@ export function CatalogSection({ kind }: { kind: CatalogKind }) {
       )}
 
       {items !== null && items.length > 0 && (
-        <div className="card overflow-hidden">
+        <div className="card overflow-hidden" aria-busy={refreshing}>
           <ul className="divide-y divide-border">
             {items.map((item) => (
               <li
@@ -187,6 +202,7 @@ export function CatalogSection({ kind }: { kind: CatalogKind }) {
                     onClick={() => setFormModal({ mode: 'edit', item })}
                     aria-label={`Editar ${item.name}`}
                     title="Editar"
+                    disabled={refreshing}
                   >
                     <Pencil size={16} aria-hidden="true" />
                   </button>
@@ -199,6 +215,7 @@ export function CatalogSection({ kind }: { kind: CatalogKind }) {
                     }}
                     aria-label={`Excluir ${item.name}`}
                     title="Excluir"
+                    disabled={refreshing}
                   >
                     <Trash2 size={16} aria-hidden="true" />
                   </button>

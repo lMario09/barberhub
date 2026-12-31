@@ -5,6 +5,7 @@ import { Alert } from '../components/Alert'
 import { EmptyState } from '../components/EmptyState'
 import { api, getErrorMessage } from '../lib/api'
 import { pluralize } from '../lib/format'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 import type { PublicBarbershopSummary } from '../types'
 
 type HomeState =
@@ -15,6 +16,8 @@ type HomeState =
 export function HomePage() {
   const [state, setState] = useState<HomeState>({ status: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
+
+  useDocumentTitle('Início')
 
   useEffect(() => {
     let cancelled = false
@@ -137,14 +140,15 @@ export function HomePage() {
         )}
       </section>
 
-      {state.status === 'ready' && state.barbershops.length > 0 && (
-        <div className="pb-12">
-          <Link to="/login" className="inline-flex items-center gap-1 text-sm text-subtle hover:text-ink">
-            É proprietário de uma barbearia? Acessar painel
-            <ChevronRight size={15} aria-hidden="true" />
-          </Link>
-        </div>
-      )}
+      <div className="pb-12">
+        <Link
+          to="/login"
+          className="inline-flex min-h-11 items-center gap-1 text-sm text-subtle hover:text-ink sm:min-h-0"
+        >
+          É proprietário de uma barbearia? Acessar painel
+          <ChevronRight size={15} aria-hidden="true" />
+        </Link>
+      </div>
     </div>
   )
 }

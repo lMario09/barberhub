@@ -2,6 +2,8 @@ import { clearToken, getToken } from './auth-storage'
 
 const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
 
+export const SESSION_EXPIRED_STORAGE_KEY = 'barberhub:session-expired'
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -78,6 +80,11 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
 
     if (shouldEndSession && getToken()) {
       clearToken()
+      try {
+        window.sessionStorage.setItem(SESSION_EXPIRED_STORAGE_KEY, '1')
+      } catch {
+        // sessionStorage pode estar indisponível; o redirecionamento continua funcionando.
+      }
       window.dispatchEvent(new Event('auth:unauthorized'))
     }
 

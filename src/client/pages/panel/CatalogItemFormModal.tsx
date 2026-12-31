@@ -1,5 +1,5 @@
 import { Image as ImageIcon, Loader2, X } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Alert } from '../../components/Alert'
 import { Modal } from '../../components/Modal'
 import { api, getErrorMessage } from '../../lib/api'
@@ -26,6 +26,11 @@ interface CatalogPayload {
   imageUrl?: string | null
 }
 
+interface FieldErrors {
+  name?: string
+  price?: string
+}
+
 export function CatalogItemFormModal({
   kind,
   mode,
@@ -36,12 +41,15 @@ export function CatalogItemFormModal({
   const copy = CATALOG_COPY[kind]
   const isEdit = mode === 'edit'
   const isProduct = kind === 'products'
+  const nameRef = useRef<HTMLInputElement>(null)
+  const priceRef = useRef<HTMLInputElement>(null)
 
   const [name, setName] = useState(item?.name ?? '')
   const [price, setPrice] = useState(item ? formatPriceInput(item.priceCents) : '')
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [removeImage, setRemoveImage] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [saving, setSaving] = useState(false)
 
   const objectUrl = useMemo(
@@ -72,25 +80,33 @@ export function CatalogItemFormModal({
     setRemoveImage(false)
   }
 
+  function handlePriceBlur() {
+    const cents = parsePriceToCents(price)
+    if (cents !== null) setPrice(formatPriceInput(cents))
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     const trimmedName = name.trim()
-    if (!trimmedName) {
-      setError('Informe o nome.')
-      return
-    }
-    if (trimmedName.length > 100) {
-      setError('O nome deve ter no máximo 100 caracteres.')
-      return
-    }
-
     const priceCents = parsePriceToCents(price)
-    if (priceCents === null) {
-      setError('Informe um preço válido, por exemplo 35,00.')
+    const nameError = !trimmedName
+      ? 'Informe o nome.'
+      : trimmedName.length > 100
+        ? 'O nome deve ter no máximo 100 caracteres.'
+        : undefined
+    const priceError =
+      priceCents === null ? 'Informe um preço válido, por exemplo 35,00.' : undefined
+
+    if (nameError || priceCents === null) {
+      setFieldErrors({ name: nameError, price: priceError })
+      setError(null)
+      if (nameError) nameRef.current?.focus()
+      else priceRef.current?.focus()
       return
     }
 
+    setFieldErrors({})
     setSaving(true)
     setError(null)
 
@@ -143,26 +159,39 @@ export function CatalogItemFormModal({
 
         <div>
           <label htmlFor="catalog-name" className="label">
-            Nome
+            Nome <span className="font-normal text-danger" aria-hidden="true">*</span>
           </label>
           <input
+            ref={nameRef}
             id="catalog-name"
             name="name"
             type="text"
             className="input"
             placeholder={kind === 'services' ? 'Ex.: Corte masculino' : 'Ex.: Pomada modeladora'}
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value)
+              if (fieldErrors.name) {
+                setFieldErrors((current) => ({ ...current, name: undefined }))
+              }
+            }}
             maxLength={100}
             disabled={saving}
             autoFocus
             required
+            aria-invalid={Boolean(fieldErrors.name)}
+            aria-describedby={fieldErrors.name ? 'catalog-name-error' : undefined}
           />
+          {fieldErrors.name && (
+            <p id="catalog-name-error" className="mt-1.5 text-xs text-danger">
+              {fieldErrors.name}
+            </p>
+          )}
         </div>
 
         <div>
           <label htmlFor="catalog-price" className="label">
-            Preço
+            Preço <span className="font-normal text-danger" aria-hidden="true">*</span>
           </label>
           <div className="relative">
             <span
@@ -172,6 +201,7 @@ export function CatalogItemFormModal({
               R$
             </span>
             <input
+              ref={priceRef}
               id="catalog-price"
               name="price"
               type="text"
@@ -180,14 +210,28 @@ export function CatalogItemFormModal({
               className="input pl-10 font-mono tabular-nums"
               placeholder="0,00"
               value={price}
-              onChange={(event) => setPrice(event.target.value)}
+              onChange={(event) => {
+                setPrice(event.target.value)
+                if (fieldErrors.price) {
+                  setFieldErrors((current) => ({ ...current, price: undefined }))
+                }
+              }}
+              onBlur={handlePriceBlur}
               disabled={saving}
               required
+              aria-invalid={Boolean(fieldErrors.price)}
+              aria-describedby={fieldErrors.price ? 'catalog-price-error' : 'catalog-price-hint'}
             />
           </div>
-          <p className="mt-1.5 text-xs text-subtle">
-            Use vírgula para centavos, por exemplo 35,00.
-          </p>
+          {fieldErrors.price ? (
+            <p id="catalog-price-error" className="mt-1.5 text-xs text-danger">
+              {fieldErrors.price}
+            </p>
+          ) : (
+            <p id="catalog-price-hint" className="mt-1.5 text-xs text-subtle">
+              Use vírgula para centavos, por exemplo 35,00.
+            </p>
+          )}
         </div>
 
         {isProduct && (
@@ -210,7 +254,7 @@ export function CatalogItemFormModal({
                     setRemoveImage(true)
                   }}
                   disabled={saving}
-                  className="absolute top-2 right-2 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface/95 text-subtle transition-colors hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50"
+                  className="absolute top-2 right-2 inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-surface/95 text-subtle transition-colors hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50 sm:h-8 sm:w-8"
                   aria-label="Remover foto do produto"
                   title="Remover foto"
                 >
@@ -234,7 +278,7 @@ export function CatalogItemFormModal({
                 handleImageChange(file)
               }}
               disabled={saving}
-              className="block w-full text-sm text-subtle file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-ink file:px-3.5 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="block w-full text-sm text-subtle file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border-0 file:bg-ink file:px-3.5 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
             />
             <p className="mt-1.5 text-xs text-subtle">
               {imageFile ? imageFile.name : 'PNG, JPG ou WEBP, até 5 MB.'}
